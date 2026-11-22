@@ -34,3 +34,45 @@ describe("the admin CLI's root help", () => {
     expect(help).toMatch(/^\s+provider\b.*model providers/m);
   });
 });
+
+describe("the admin CLI's --json handling", () => {
+  function programWithCommand(onJsonOutput: () => void): {
+    program: ReturnType<typeof createRootProgram>;
+    ran: () => boolean;
+  } {
+    const program = createRootProgram({ onJsonOutput }).exitOverride();
+    let hasRun = false;
+    program
+      .command("principal")
+      .command("create")
+      .option("--json", "print machine-readable JSON")
+      .action(() => {
+        hasRun = true;
+      });
+    return { program, ran: () => hasRun };
+  }
+
+  it("calls onJsonOutput before a command runs with --json", async () => {
+    let calls = 0;
+    const { program, ran } = programWithCommand(() => {
+      calls += 1;
+    });
+
+    await program.parseAsync(["principal", "create", "--json"], { from: "user" });
+
+    expect(calls).toBe(1);
+    expect(ran()).toBe(true);
+  });
+
+  it("leaves output alone for a command run without --json", async () => {
+    let calls = 0;
+    const { program, ran } = programWithCommand(() => {
+      calls += 1;
+    });
+
+    await program.parseAsync(["principal", "create"], { from: "user" });
+
+    expect(calls).toBe(0);
+    expect(ran()).toBe(true);
+  });
+});

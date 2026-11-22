@@ -91,11 +91,27 @@ function formatContext(context: unknown): string {
   return ` ${String(context)}`;
 }
 
-class Logger {
+export class Logger {
   private readonly threshold: number;
+
+  /** Set by `reserveStdout()`: every level then goes to stderr. */
+  private isStdoutReserved = false;
 
   constructor(level: LogLevel) {
     this.threshold = LEVEL_ORDER[level];
+  }
+
+  /**
+   * Keep stdout for a command's own output: from now on `debug` and `info`
+   * go to stderr as well. A `--json` command calls this so a script parsing
+   * its stdout sees only the JSON, not an info line printed before it.
+   */
+  reserveStdout(): void {
+    this.isStdoutReserved = true;
+  }
+
+  private quietStream(): NodeJS.WriteStream {
+    return this.isStdoutReserved ? process.stderr : process.stdout;
   }
 
   private emit(
@@ -113,11 +129,11 @@ class Logger {
   }
 
   debug(message: string, context?: unknown): void {
-    this.emit("debug", process.stdout, message, context);
+    this.emit("debug", this.quietStream(), message, context);
   }
 
   info(message: string, context?: unknown): void {
-    this.emit("info", process.stdout, message, context);
+    this.emit("info", this.quietStream(), message, context);
   }
 
   warn(message: string, context?: unknown): void {

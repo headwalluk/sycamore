@@ -40,7 +40,15 @@ function addSlimEntryListings(program: Command): void {
   }
 }
 
-export function createRootProgram(): Command {
+export interface RootProgramOptions {
+  /**
+   * Called before a command runs with `--json`, so the caller can keep
+   * stdout for the JSON (the CLI moves log output to stderr).
+   */
+  onJsonOutput?: () => void;
+}
+
+export function createRootProgram(options: RootProgramOptions = {}): Command {
   const program = new Command()
     .name("sycamore")
     .description("Sycamore admin CLI — manage your agent")
@@ -49,6 +57,13 @@ export function createRootProgram(): Command {
     // can have its own `--version` (`components publish --version 1.2.0`)
     // without the top-level flag printing Sycamore's version and exiting.
     .enablePositionalOptions();
+  const onJsonOutput = options.onJsonOutput;
+  if (onJsonOutput !== undefined) {
+    program.hook("preAction", (_root: Command, actionCommand: Command) => {
+      const isJsonOutput = actionCommand.opts().json === true;
+      if (isJsonOutput) onJsonOutput();
+    });
+  }
   addSlimEntryListings(program);
   return program;
 }

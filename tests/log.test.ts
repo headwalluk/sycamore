@@ -93,3 +93,51 @@ describe("log formatter", () => {
     expect(tz).not.toMatch(/^\d+$/);
   });
 });
+
+describe("log.reserveStdout", () => {
+  let stdoutWrites: string[];
+  let stderrWrites: string[];
+
+  beforeEach(() => {
+    stdoutWrites = [];
+    stderrWrites = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array): boolean => {
+      stdoutWrites.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf-8"));
+      return true;
+    });
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array): boolean => {
+      stderrWrites.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf-8"));
+      return true;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("writes info and debug to stdout until stdout is reserved", async () => {
+    const { Logger } = await import("../src/lib/log.js");
+    const logger = new Logger("debug");
+
+    logger.info("self-contact created", { slug: "sam-carter" });
+    logger.debug("fine detail");
+
+    expect(stdoutWrites).toHaveLength(2);
+    expect(stderrWrites).toHaveLength(0);
+  });
+
+  it("sends every level to stderr once stdout is reserved", async () => {
+    const { Logger } = await import("../src/lib/log.js");
+    const logger = new Logger("debug");
+    logger.reserveStdout();
+
+    logger.debug("fine detail");
+    logger.info("self-contact created", { slug: "sam-carter" });
+    logger.warn("retrying");
+    logger.error("failed");
+
+    expect(stdoutWrites).toHaveLength(0);
+    expect(stderrWrites).toHaveLength(4);
+    expect(stderrWrites[1]).toContain('self-contact created slug="sam-carter"');
+  });
+});

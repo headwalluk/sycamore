@@ -11,6 +11,7 @@
  *   ./bin/sycamore --help
  */
 
+import { log } from "../lib/log.js";
 import { createCliDb } from "./db.js";
 import { createRootProgram } from "./root-program.js";
 import { registerPrincipalCommands } from "./commands/principal.js";
@@ -31,7 +32,8 @@ import { registerBackupCommands } from "./commands/backup.js";
 import { registerComponentsCommands } from "./commands/components.js";
 import { registerAttachmentsCommands } from "./commands/attachments.js";
 
-const program = createRootProgram();
+// A `--json` command's stdout carries only its JSON; log lines go to stderr.
+const program = createRootProgram({ onJsonOutput: () => log.reserveStdout() });
 
 // Create the DB connection (shared across all commands).
 const db = createCliDb();

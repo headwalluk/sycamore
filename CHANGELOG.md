@@ -8,6 +8,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ### Fixed
 
+- **`--json` output is only JSON.** Log lines at `info` and `debug` went to stdout, so `sycamore principal create --json` printed "self-contact created" ahead of its JSON and a script parsing it failed. Any command run with `--json` now sends every log line to stderr.
 - **The operator principal is the first real one, in a stable order.** `sycamore program create` without `--owner`, and the daemon's fixed operator identity (the scheduler default and the socket fallback), took the first row of `principals` in production, in no defined order. On a node that had started in dev mode that was the `Developer` seed, so programs created from the CLI went to a principal the agent never sees. Both now take the earliest-created `user` principal that isn't the seed, then any other real principal, then the seed, which is what `sycamore doctor` already reports. On a node holding the seed, the daemon's operator moves from `Developer` to the real operator.
 
 ## [1.0.0] - 2026-11-22
