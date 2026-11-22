@@ -454,7 +454,6 @@ function renderSummary(input: SummaryInput): string[] {
   lines.push("");
   lines.push("  6. Start the daemon:");
   lines.push("     systemctl --user enable --now sycamore");
-  lines.push("     (or `npm run dev` while you're getting set up).");
   lines.push("");
   lines.push("  7. From an account with sudo, enable linger so the daemon survives logout:");
   lines.push("     sudo loginctl enable-linger $USER");

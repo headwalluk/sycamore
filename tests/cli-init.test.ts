@@ -178,6 +178,8 @@ describe("runInit", () => {
     expect(text).toContain("loginctl enable-linger");
     // WhatsApp was removed, so there's no pairing step any more.
     expect(text).not.toContain("whatsapp");
+    // Init runs from an npm install, where there's no `npm run dev`.
+    expect(text).not.toContain("npm run dev");
   });
 
   // ── Preflight refusals ─────────────────────────────────────────

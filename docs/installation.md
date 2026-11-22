@@ -78,7 +78,7 @@ Switch to the agent account:
 sudo -iu coop
 ```
 
-You should now see a prompt like `coop@hostname:~$`. Everything from here through step 8 runs as `coop`.
+You should now see a prompt like `coop@hostname:~$`. Everything from here through step 9 runs as `coop`.
 
 Point npm's global prefix at the agent's own `~/.local/`, so global installs land in its home directory rather than in the system-wide location:
 
@@ -130,7 +130,7 @@ This does the following:
 1. Refuses early if the system isn't ready (no systemd, Node version too old, `/var/sycamore/` missing or not writable, agent user not in the `sycamore` group, …). The error message tells you exactly what's wrong.
 2. Creates `~/.sycamore/` at mode `0700` (owner-only).
 3. Drops template files into place: `SOUL.md` (the agent's identity), `SAFETY.md` (operator-owned safety rules), `sycamore.toml` (the operator-facing config, mode `0600`), the memory directory structure with a starter `core.md`, and an avatar image. It also creates the runtime directories under `~/.sycamore/`, so the CLI works before the daemon has ever started.
-4. Drops the systemd user units into `~/.config/systemd/user/`: `sycamore.service` (the daemon), plus two timer pairs. One pair, `sycamore-dream.service` and `sycamore-dream.timer`, runs nightly memory consolidation. The other, `sycamore-housekeeping.service` and `sycamore-housekeeping.timer`, tidies memory and bios (see Step 10). Init installs the units but doesn't enable them. It writes them for the install it's running from: `ExecStart` points at the `sycamore` commands it found, and the units' `PATH` includes `~/.local/bin` and the directory of the `node` it ran under. So helpers run through `shell_exec` can find anything you install with `npm install -g`, and an nvm install works too. Re-running init never overwrites an installed unit. If one differs from what init would write, init says so, and `sycamore init --rewrite-units` replaces it, keeping the old file beside it. Put your own changes in a drop-in (`systemctl --user edit sycamore`) rather than the unit itself, and a rewrite leaves them alone.
+4. Drops the systemd user units into `~/.config/systemd/user/`: `sycamore.service` (the daemon), plus two timer pairs. One pair, `sycamore-dream.service` and `sycamore-dream.timer`, runs nightly memory consolidation. The other, `sycamore-housekeeping.service` and `sycamore-housekeeping.timer`, tidies memory and bios (see Step 11). Init installs the units but doesn't enable them. It writes them for the install it's running from: `ExecStart` points at the `sycamore` commands it found, and the units' `PATH` includes `~/.local/bin` and the directory of the `node` it ran under. So helpers run through `shell_exec` can find anything you install with `npm install -g`, and an nvm install works too. Re-running init never overwrites an installed unit. If one differs from what init would write, init says so, and `sycamore init --rewrite-units` replaces it, keeping the old file beside it. Put your own changes in a drop-in (`systemctl --user edit sycamore`) rather than the unit itself, and a rewrite leaves them alone.
 5. Prints a "Next steps" block with the manual bits init can't do for you.
 
 You'll see the next-steps block at the end. The rest of this guide walks through those steps.
@@ -197,7 +197,19 @@ sycamore contact add-id <slug> --kind posix_login --value $YOUR_OPERATOR_USER --
 
 When you connect to the agent from your operator account (with the TUI, or through sycamore-web), the daemon checks the connecting peer's POSIX login (via `SO_PEERCRED`) against the address book. The `posix_login` identifier with `--gateway` is what tells the daemon "this account is allowed to chat as this principal."
 
-## Step 8: Start the daemon
+## Step 8: Give the inner monologue a program
+
+While it's idle, the agent jots notes to itself, and a monologue program reads them back so it can think them over. The monologue is on by default, but it does nothing until a program reads the notes, and `sycamore doctor` warns until one exists. `sycamore init` printed the command, with the right path for your install. It looks like this:
+
+```bash
+sycamore program create --name reflections --daydream \
+  --conversation-mode monologue \
+  --prompt-file ~/.local/lib/node_modules/@headwall/sycamore/templates/daydreams/daydream-reflect.md
+```
+
+`--daydream` runs it on the daydream schedule, when the agent is idle. See [`programs/monologue.md`](./programs/monologue.md) for what the monologue does and how to change the prompt.
+
+## Step 9: Start the daemon
 
 ```bash
 systemctl --user enable --now sycamore
@@ -220,7 +232,7 @@ You should see `active (running)`. The daemon will be listening on `/var/sycamor
 >
 > Without this, the agent stops running the moment you disconnect.
 
-## Step 9: Try chatting
+## Step 10: Try chatting
 
 From your **operator account** (not the agent account), connect with the Go TUI ([`sycamore-client`](https://github.com/headwalluk/sycamore-client)), pointing it at the agent's socket, `/var/sycamore/coop.sock`. Or add the agent to sycamore-web.
 
@@ -228,7 +240,7 @@ You should see the agent's welcome. Type a message and the agent replies after a
 
 If you get `EACCES` or "permission denied," you forgot to log out and back in after step 2. Disconnect from SSH and reconnect, then try again.
 
-## Step 10: Turn on memory upkeep
+## Step 11: Turn on memory upkeep
 
 Do this on day one. Without it, memory grows and is never tidied.
 
