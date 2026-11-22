@@ -17,6 +17,24 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+/** How long a killed process gets to disappear: reaping can lag under a full suite's load. */
+const PROCESS_EXIT_WAIT_MS = 2000;
+const PROCESS_POLL_MS = 25;
+
+/**
+ * Whether the process is still there once it's had time to go. A child
+ * that was missed (`sleep 60`) is still alive at the end of the wait; one
+ * that was killed can take a moment to be reaped on a busy machine.
+ */
+async function isAliveAfterWaiting(pid: number): Promise<boolean> {
+  const deadline = Date.now() + PROCESS_EXIT_WAIT_MS;
+  while (isProcessAlive(pid)) {
+    if (Date.now() > deadline) return true;
+    await new Promise((resolve) => setTimeout(resolve, PROCESS_POLL_MS));
+  }
+  return false;
+}
+
 describe("shell_exec tool", () => {
   // ── Identity and metadata ───────────────────────────────────────
 
@@ -122,7 +140,7 @@ describe("shell_exec tool", () => {
       expect(result.error?.code).toBe("TIMEOUT");
 
       const pid = Number(readFileSync(pidFile, "utf8").trim());
-      expect(isProcessAlive(pid)).toBe(false);
+      expect(await isAliveAfterWaiting(pid)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -153,7 +171,7 @@ describe("shell_exec tool", () => {
 
       const pid = Number(readFileSync(pidFile, "utf8").trim());
       await new Promise((resolve) => setTimeout(resolve, 3000));
-      expect(isProcessAlive(pid)).toBe(false);
+      expect(await isAliveAfterWaiting(pid)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
