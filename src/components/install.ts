@@ -24,7 +24,7 @@ import { HASH_PREFIX, hashFiles, sha256Hex, type ComponentFile } from "./content
 import type { HubClient } from "./hub-client.js";
 import { inspectFolder } from "./installed.js";
 import { parseManifest } from "./manifest.js";
-import { writeMarker } from "./marker.js";
+import { readMarker, writeMarker } from "./marker.js";
 import { cachedAssetPath, type ComponentPaths } from "./paths.js";
 import { compareVersions } from "./version.js";
 import { unpackComponentZip } from "./zip.js";
@@ -71,10 +71,83 @@ export async function withComponentsLock<T>(
     );
   }
   try {
+    await recoverInterruptedSwaps(paths);
     return await body();
   } finally {
     release();
   }
+}
+
+/** Staging and old-copy folders the swap leaves beside a helper: `.<slug>.staging`, `.<slug>.old`. */
+const SWAP_LEFTOVER_PATTERN = /^\.(.+)\.(staging|old)$/;
+
+/** What recovery did for one helper, for the log and the tests. */
+export interface SwapRecovery {
+  slug: string;
+  action: "finished_install" | "restored_previous" | "removed_leftovers";
+}
+
+/** True when `dir` is a complete staging copy: its marker is written last. */
+function isCompleteStaging(dir: string): boolean {
+  try {
+    return readMarker(dir) !== null;
+  } catch (err) {
+    log.warn("components: a staging copy's marker can't be read; treating it as incomplete", {
+      dir,
+      error: err,
+    });
+    return false;
+  }
+}
+
+/**
+ * Repair what an interrupted install left behind. The swap moves the old
+ * copy to `.<slug>.old` (or into `replaced/`) and then renames the staging
+ * copy into place; Node has no atomic exchange, so a crash between the two
+ * leaves no helper at all. Run under the components lock, so no install is
+ * part-way through when this looks:
+ *
+ *   - no helper, complete staging copy: finish the install (the staging
+ *     copy passed its hash check, and its marker is written last);
+ *   - no helper, no usable staging copy, an old copy: put the old one back;
+ *   - a helper in place: remove any leftover staging or old copy.
+ */
+export async function recoverInterruptedSwaps(paths: ComponentPaths): Promise<SwapRecovery[]> {
+  if (!existsSync(paths.helpersRoot)) return [];
+  const slugs = new Set<string>();
+  for (const name of readdirSync(paths.helpersRoot)) {
+    const match = SWAP_LEFTOVER_PATTERN.exec(name);
+    if (match?.[1]) slugs.add(match[1]);
+  }
+
+  const recoveries: SwapRecovery[] = [];
+  for (const slug of slugs) {
+    const destination = join(paths.helpersRoot, slug);
+    const staging = join(paths.helpersRoot, `.${slug}.staging`);
+    const old = join(paths.helpersRoot, `.${slug}.old`);
+
+    if (!existsSync(destination)) {
+      if (existsSync(staging) && isCompleteStaging(staging)) {
+        await rename(staging, destination);
+        log.warn("components: finished an install that was interrupted mid-swap", { slug });
+        recoveries.push({ slug, action: "finished_install" });
+      } else if (existsSync(old)) {
+        await rename(old, destination);
+        log.warn("components: put the previous copy back after an interrupted install", { slug });
+        recoveries.push({ slug, action: "restored_previous" });
+      }
+    }
+
+    const hasLeftovers = existsSync(staging) || existsSync(old);
+    if (existsSync(destination) && hasLeftovers) {
+      await rm(staging, { recursive: true, force: true });
+      await rm(old, { recursive: true, force: true });
+      log.info("components: removed leftovers of an interrupted install", { slug });
+      const alreadyRecorded = recoveries.some((recovery) => recovery.slug === slug);
+      if (!alreadyRecorded) recoveries.push({ slug, action: "removed_leftovers" });
+    }
+  }
+  return recoveries;
 }
 
 export async function installRelease(
