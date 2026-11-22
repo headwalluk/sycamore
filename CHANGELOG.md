@@ -10,6 +10,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 - **`web_fetch` checks every destination when it connects.** The internal-address check ran once, on the URL the agent asked for: a public page could redirect to `169.254.169.254` or a LAN address and the fetch followed, robots.txt followed its own redirects with no check at all, and the DNS lookup the check made wasn't the one the connection used, so a host could answer differently the second time. Fetches now go through `node:http`/`node:https` with a lookup that refuses any internal answer and hands the socket the address it checked, every redirect hop is checked again before connecting, and robots.txt is held to the page's own permission (and read up to 512 KiB). Sockets are no longer pooled, since a kept-alive connection skips the lookup. "Internal" now also covers CGNAT, multicast, reserved and documentation ranges, `.home.arpa` names, and IPv6 addresses that carry an internal IPv4 one (mapped in either spelling, NAT64, 6to4); a bracketed IPv6 literal is read correctly. A per-call `max_bytes` or `timeout_seconds` can lower the operator's limits but no longer raise them.
 
+### Fixed
+
+- **Podman backups and restores fail safe.** `sycamore-podman backup` wrote its exports with no restrictive umask and set 0600 only afterwards, left half a set on a failed export, and skipped restarting the agent. It now writes under `umask 077` into a private staging directory, publishes the two files only once both are checked, and always restarts an agent that was running. `restore` deleted both volumes before importing either; it now checks both archives first, saves the current volumes under `~/.local/state/sycamore-podman/`, and puts them back and restarts the agent if an import fails. Both commands have tests against stub `podman` and `systemctl`.
+
 ## [1.0.1] - 2026-11-22
 
 ### Fixed

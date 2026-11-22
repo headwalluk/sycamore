@@ -32,6 +32,8 @@ readonly REPO_ROOT
 readonly IMAGE_REPO="localhost/sycamore"
 readonly CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME}/.config}"
 readonly STATE_ROOT="${CONFIG_HOME}/sycamore-podman"
+# Copies of an agent's volumes taken just before a restore replaces them.
+readonly PRE_RESTORE_ROOT="${XDG_STATE_HOME:-${HOME}/.local/state}/sycamore-podman"
 # The user Quadlet generator reads ~/.config, whatever this shell's XDG says.
 readonly QUADLET_DIR="${HOME}/.config/containers/systemd"
 readonly MIN_PODMAN_MAJOR=4
@@ -683,36 +685,109 @@ cmd_upgrade() {
   note "To go back: sycamore-podman upgrade ${agent} ${old_image}"
 }
 
+# Exit-trap state for backup and restore. Traps outlive the function that
+# sets them, so the state they need lives here rather than in locals.
+BACKUP_STAGING=""
+BACKUP_RESTART_SERVICE=""
+RESTORE_AGENT=""
+RESTORE_STAGE=""
+RESTORE_SAVED_DIR=""
+
+# Put a stopped agent back, and leave no half-written export behind.
+backup_on_exit() {
+  local exit_status=$?
+  if [[ -n "${BACKUP_RESTART_SERVICE}" ]]; then
+    if systemctl --user start "${BACKUP_RESTART_SERVICE}"; then
+      say "started ${BACKUP_RESTART_SERVICE} again"
+    else
+      echo "sycamore-podman: couldn't start ${BACKUP_RESTART_SERVICE} again. Try: systemctl --user start ${BACKUP_RESTART_SERVICE}" >&2
+    fi
+  fi
+  if [[ -n "${BACKUP_STAGING}" ]]; then
+    rm -rf -- "${BACKUP_STAGING}"
+  fi
+  if ((exit_status != 0)); then
+    echo "sycamore-podman: the backup failed, so no backup files were written" >&2
+  fi
+}
+
 cmd_backup() {
   local agent="${1:-}"
   local backup_dir="${2:-${PWD}}"
   require_agent "${agent}"
+  # The exports hold API keys and SSH host keys: private from the first byte.
+  umask 077
   mkdir -p "${backup_dir}"
   local stamp
   stamp="$(date +%Y%m%d-%H%M%S)"
   local home_tar="${backup_dir}/${agent}-home-${stamp}.tar"
   local ssh_tar="${backup_dir}/${agent}-ssh-${stamp}.tar"
-  local was_active=false
-  if systemctl --user is-active --quiet "$(service_name "${agent}")"; then
-    was_active=true
-  fi
+  [[ ! -e "${home_tar}" && ! -e "${ssh_tar}" ]] || fail "${home_tar} or ${ssh_tar} already exists"
+  local service
+  service="$(service_name "${agent}")"
+
+  # Exports land in a private staging directory beside the destination, so
+  # the finished files appear by rename, and never as a partial set.
+  BACKUP_STAGING="$(mktemp -d "${backup_dir}/.${agent}-backup-XXXXXX")"
+  trap backup_on_exit EXIT
 
   # SQLite's WAL makes a copy of a running database unsafe; stop first.
-  if [[ "${was_active}" == true ]]; then
+  if systemctl --user is-active --quiet "${service}"; then
     say "stopping ${agent} for a consistent copy"
-    systemctl --user stop "$(service_name "${agent}")"
+    BACKUP_RESTART_SERVICE="${service}"
+    systemctl --user stop "${service}"
   fi
-  podman volume export --output "${home_tar}" "$(home_volume "${agent}")"
-  podman volume export --output "${ssh_tar}" "$(ssh_volume "${agent}")"
-  chmod 0600 "${home_tar}" "${ssh_tar}"
-  if [[ "${was_active}" == true ]]; then
-    systemctl --user start "$(service_name "${agent}")"
-    say "started ${agent} again"
-  fi
+  podman volume export --output "${BACKUP_STAGING}/home.tar" "$(home_volume "${agent}")"
+  podman volume export --output "${BACKUP_STAGING}/ssh.tar" "$(ssh_volume "${agent}")"
+  local part
+  for part in home ssh; do
+    tar -tf "${BACKUP_STAGING}/${part}.tar" >/dev/null ||
+      fail "the ${part} export isn't a readable archive"
+  done
+  chmod 0600 "${BACKUP_STAGING}/home.tar" "${BACKUP_STAGING}/ssh.tar"
+  mv -- "${BACKUP_STAGING}/ssh.tar" "${ssh_tar}"
+  mv -- "${BACKUP_STAGING}/home.tar" "${home_tar}"
   say "backed up ${agent}"
   note "${home_tar}"
   note "${ssh_tar}"
   note "They hold the agent's API keys and memory: keep them private."
+}
+
+# Empty a volume and fill it from an archive.
+replace_volume() {
+  local volume="$1"
+  local archive="$2"
+  if podman volume exists "${volume}"; then
+    podman volume rm "${volume}" >/dev/null
+  fi
+  podman volume create "${volume}" >/dev/null
+  podman volume import "${volume}" "${archive}"
+}
+
+# If a restore fails part-way, put the previous data back and start the agent.
+restore_on_exit() {
+  local exit_status=$?
+  if ((exit_status == 0)) || [[ -z "${RESTORE_AGENT}" || "${RESTORE_STAGE}" == "done" ]]; then
+    return
+  fi
+  local agent="${RESTORE_AGENT}"
+  local service
+  service="$(service_name "${agent}")"
+  echo "sycamore-podman: the restore failed" >&2
+  if [[ "${RESTORE_STAGE}" == "replacing" ]]; then
+    echo "sycamore-podman: putting ${agent}'s previous data back" >&2
+    local volume
+    for volume in "$(home_volume "${agent}")" "$(ssh_volume "${agent}")"; do
+      local saved="${RESTORE_SAVED_DIR}/${volume}.tar"
+      [[ -f "${saved}" ]] || continue
+      if ! replace_volume "${volume}" "${saved}"; then
+        echo "sycamore-podman: couldn't put ${volume} back; its previous contents are in ${saved}" >&2
+      fi
+    done
+  fi
+  if ! systemctl --user start "${service}"; then
+    echo "sycamore-podman: couldn't start ${agent}. Try: sycamore-podman logs ${agent}" >&2
+  fi
 }
 
 cmd_restore() {
@@ -722,22 +797,43 @@ cmd_restore() {
   require_agent "${agent}"
   [[ -r "${home_tar}" && -r "${ssh_tar}" ]] ||
     fail "usage: sycamore-podman restore <agent> <home.tar> <ssh.tar>"
+  # Check the new data before anything is stopped or removed.
+  local archive
+  for archive in "${home_tar}" "${ssh_tar}"; do
+    tar -tf "${archive}" >/dev/null 2>&1 || fail "${archive} isn't a readable archive"
+  done
+
+  umask 077
+  local stamp
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  RESTORE_SAVED_DIR="${PRE_RESTORE_ROOT}/${agent}/pre-restore-${stamp}"
+  mkdir -p "${RESTORE_SAVED_DIR}"
+  RESTORE_AGENT="${agent}"
+  RESTORE_STAGE="saving"
+  trap restore_on_exit EXIT
 
   say "stopping ${agent}"
   systemctl --user stop "$(service_name "${agent}")"
+
+  # Keep the current data until the restored data is in place.
   local volume
   for volume in "$(home_volume "${agent}")" "$(ssh_volume "${agent}")"; do
     if podman volume exists "${volume}"; then
-      podman volume rm "${volume}" >/dev/null
+      podman volume export --output "${RESTORE_SAVED_DIR}/${volume}.tar" "${volume}"
     fi
-    podman volume create "${volume}" >/dev/null
   done
-  podman volume import "$(home_volume "${agent}")" "${home_tar}"
-  podman volume import "$(ssh_volume "${agent}")" "${ssh_tar}"
+
+  RESTORE_STAGE="replacing"
+  replace_volume "$(home_volume "${agent}")" "${home_tar}"
+  replace_volume "$(ssh_volume "${agent}")" "${ssh_tar}"
+  RESTORE_STAGE="done"
+
   systemctl --user start "$(service_name "${agent}")"
   wait_until_ready "${agent}"
   wait_for_socket "${agent}"
   say "restored ${agent}"
+  note "The data it had before is in ${RESTORE_SAVED_DIR}."
+  note "It holds API keys and memory too: delete it once you're happy with the restore."
 }
 
 cmd_remove() {

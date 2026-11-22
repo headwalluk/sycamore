@@ -127,7 +127,9 @@ contrib/podman/sycamore-podman backup <name> [<directory>]
 contrib/podman/sycamore-podman restore <name> <home.tar> <ssh.tar>
 ```
 
-`backup` stops the agent, exports its two volumes to tar files, and starts it again. It stops the agent because a copy of a SQLite database taken while it's being written can be broken. The tar files hold the agent's API keys and memory, so they're written at mode 0600: keep them somewhere private. `restore` replaces both volumes with the files you give it.
+`backup` stops the agent, exports its two volumes to tar files, and starts it again. It stops the agent because a copy of a SQLite database taken while it's being written can be broken. The tar files hold the agent's API keys and memory, so they're private from the moment they're created (mode 0600). Keep them somewhere private. Both exports go to a hidden staging directory first, and the two files only appear once both have been written and checked, so a failed backup leaves nothing behind. Either way, an agent that was running is started again.
+
+`restore` checks that both files are readable archives before it stops anything. It then saves a copy of the agent's current volumes under `~/.local/state/sycamore-podman/<name>/pre-restore-<time>/` and replaces both volumes with the files you give it. If an import fails, it puts the saved data back and starts the agent, so a bad restore doesn't leave the agent with nothing. The saved copy holds API keys and memory as well: delete it once you're happy with the restore.
 
 For backups without stopping the agent, Sycamore's own backup (`[backup]` in `sycamore.toml`, see [backup.md](./backup.md)) works inside the container as anywhere else.
 
