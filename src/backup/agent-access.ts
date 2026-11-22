@@ -17,11 +17,14 @@
  */
 
 import {
+  closeSync,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
+  readSync,
   realpathSync,
   renameSync,
   statSync,
@@ -46,8 +49,8 @@ const TEMP_SUFFIX_BYTES = 4;
 /** Names the agent's runs in lockfiles and logs. */
 const AGENT_HOLDER = "backup_create";
 const MILLIS_PER_MINUTE = 60 * 1000;
-/** Modification times closer than this count as equal. */
-const MTIME_TOLERANCE_MS = 1;
+/** Chunk size for comparing a backed-up file with the live one. */
+const COMPARE_CHUNK_BYTES = 64 * 1024;
 
 /** A refusal the tools turn into a tool error rather than a crash. */
 export class BackupAccessError extends Error {
@@ -173,18 +176,47 @@ function nearestExistingAncestor(path: string): string {
   return current;
 }
 
+/** True when two regular files hold the same bytes, read in chunks so size doesn't matter. */
+function hasSameBytes(firstPath: string, secondPath: string, size: number): boolean {
+  const firstFd = openSync(firstPath, "r");
+  try {
+    const secondFd = openSync(secondPath, "r");
+    try {
+      const firstChunk = Buffer.alloc(COMPARE_CHUNK_BYTES);
+      const secondChunk = Buffer.alloc(COMPARE_CHUNK_BYTES);
+      let offset = 0;
+      while (offset < size) {
+        const firstRead = readSync(firstFd, firstChunk, 0, COMPARE_CHUNK_BYTES, offset);
+        const secondRead = readSync(secondFd, secondChunk, 0, COMPARE_CHUNK_BYTES, offset);
+        if (firstRead !== secondRead) return false;
+        if (firstRead === 0) break;
+        if (!firstChunk.subarray(0, firstRead).equals(secondChunk.subarray(0, secondRead))) {
+          return false;
+        }
+        offset += firstRead;
+      }
+      return true;
+    } finally {
+      closeSync(secondFd);
+    }
+  } finally {
+    closeSync(firstFd);
+  }
+}
+
 /**
- * Same size and modification time: what rsync itself treats as unchanged. The
- * times are compared to within a millisecond, because setting a time goes
- * through floating-point seconds and can land a hair either side.
+ * Whether the live file still matches the backed-up one, by content. Size and
+ * modification time are only rsync's quick check: a file rewritten with new
+ * bytes of the same length and its old time would pass it, and a restore
+ * skipped on that basis would leave the wrong content in place. Different
+ * sizes short-circuit; equal sizes are compared byte for byte.
  */
 function compareLive(mirrorPath: string, livePath: string): LiveState {
   if (!existsSync(livePath)) return "missing";
   const mirrorInfo = statSync(mirrorPath);
   const liveInfo = statSync(livePath);
-  const isSameSize = mirrorInfo.size === liveInfo.size;
-  const isSameTime = Math.abs(mirrorInfo.mtimeMs - liveInfo.mtimeMs) < MTIME_TOLERANCE_MS;
-  return isSameSize && isSameTime ? "identical" : "different";
+  if (mirrorInfo.size !== liveInfo.size) return "different";
+  return hasSameBytes(mirrorPath, livePath, mirrorInfo.size) ? "identical" : "different";
 }
 
 /**

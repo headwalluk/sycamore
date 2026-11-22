@@ -6,7 +6,9 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -183,6 +185,21 @@ describe("the agent's backup access", () => {
 
       expect(readFileSync(fixture.helperPath, "utf-8")).toBe("print('good')\n");
       expect(result.savedCurrentTo).toBeUndefined();
+    });
+
+    it("restores a file changed to the same size with its old modification time", async () => {
+      // rsync's quick check (size and mtime) can't see this change; a restore must.
+      const { atime, mtime } = statSync(fixture.helperPath);
+      writeFileSync(fixture.helperPath, "print('evil')\n");
+      utimesSync(fixture.helperPath, atime, mtime);
+      expect(searchMirror(fixture.config, "socials.py", options()).matches[0].live).toBe(
+        "different",
+      );
+
+      const result = await restoreFromMirror(fixture.config, fixture.helperPath, options());
+
+      expect(result.wasAlreadyIdentical).toBe(false);
+      expect(readFileSync(fixture.helperPath, "utf-8")).toBe("print('good')\n");
     });
 
     it("changes nothing when the live file already matches", async () => {
