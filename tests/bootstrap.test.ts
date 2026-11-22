@@ -147,10 +147,63 @@ describe("resolveOperatorPrincipal", () => {
     await expect(resolveOperatorPrincipal(db, "production")).rejects.toThrow(/No principals exist/);
   });
 
-  it("returns the first principal in production", async () => {
+  it("returns the only principal in production", async () => {
     const id = await insertPrincipal(db, { display_name: "Prod User" });
     const resolved = await resolveOperatorPrincipal(db, "production");
     expect(resolved).toBe(id);
+  });
+
+  it("prefers a real principal over an older Developer seed in production", async () => {
+    await insertPrincipal(db, {
+      id: DEV_PRINCIPAL_ID,
+      display_name: "Developer",
+      created_at: "2026-04-12T11:22:38.914Z",
+    });
+    const operatorId = await insertPrincipal(db, {
+      display_name: "Sam Carter",
+      created_at: "2026-04-13T08:23:38.588Z",
+    });
+
+    const resolved = await resolveOperatorPrincipal(db, "production");
+    expect(resolved).toBe(operatorId);
+  });
+
+  it("picks the earliest-created user principal, whatever order the rows were inserted in", async () => {
+    const laterId = await insertPrincipal(db, {
+      display_name: "Robin",
+      created_at: "2026-05-01T09:00:00.000Z",
+    });
+    const earlierId = await insertPrincipal(db, {
+      display_name: "Sam Carter",
+      created_at: "2026-04-01T09:00:00.000Z",
+    });
+
+    for (const env of ["production", "development"]) {
+      const resolved = await resolveOperatorPrincipal(db, env);
+      expect(resolved).toBe(earlierId);
+      expect(resolved).not.toBe(laterId);
+    }
+  });
+
+  it("prefers a user principal over an older gateway principal", async () => {
+    await insertPrincipal(db, {
+      kind: "gateway",
+      display_name: "Larkspur gateway",
+      created_at: "2026-04-01T09:00:00.000Z",
+    });
+    const userId = await insertPrincipal(db, {
+      display_name: "Sam Carter",
+      created_at: "2026-04-02T09:00:00.000Z",
+    });
+
+    const resolved = await resolveOperatorPrincipal(db, "production");
+    expect(resolved).toBe(userId);
+  });
+
+  it("falls back to the Developer seed in production when it's the only principal", async () => {
+    await insertPrincipal(db, { id: DEV_PRINCIPAL_ID, display_name: "Developer" });
+    const resolved = await resolveOperatorPrincipal(db, "production");
+    expect(resolved).toBe(DEV_PRINCIPAL_ID);
   });
 });
 

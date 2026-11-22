@@ -25,6 +25,8 @@ import { DEV_PRINCIPAL } from "../constants.js";
 
 const DEV_PRINCIPAL_ID = DEV_PRINCIPAL.ID;
 const DEV_PRINCIPAL_DISPLAY_NAME = DEV_PRINCIPAL.DISPLAY_NAME;
+/** The kind of principal a person has (the other kind is `gateway`). */
+const PRINCIPAL_KIND_USER = "user";
 
 /**
  * Run pending migrations. In development, this is automatic. In production the
@@ -62,43 +64,54 @@ export async function runMigrations(db: Knex, env: string): Promise<void> {
   }
 }
 
+/** The earliest real principal, preferring a `user` one; null when only the seed (or nothing) exists. */
+async function findOperatorPrincipalId(db: Knex): Promise<string | null> {
+  const realPrincipals = (): Knex.QueryBuilder =>
+    db("principals")
+      .whereNot("id", DEV_PRINCIPAL_ID)
+      .orderBy([{ column: "created_at" }, { column: "id" }]);
+
+  const user = await realPrincipals().where("kind", PRINCIPAL_KIND_USER).first();
+  if (user) {
+    return user.id as string;
+  }
+  const other = await realPrincipals().first();
+  return other ? (other.id as string) : null;
+}
+
 /**
  * Resolve the principal that represents the operator of this node — used
  * to own conversations created by non-authenticated surfaces (the
  * scheduler, event triggers, programs).
  *
- * Resolution order:
- *   1. Production — the first existing principal. Throws if none, since
- *      in production principals are created via the admin CLI.
- *   2. Development — any existing non-`Developer` principal (i.e. one
- *      the operator has explicitly created via `sycamore principal
- *      create`). This is the real operator; prefer it when present so
- *      that tools like `task_list` see the same principal from both
- *      the CLI (authenticated via SO_PEERCRED) and the scheduler.
- *   3. Development, no operator principal yet — fall back to the
- *      `Developer` seed row, creating it if missing. Keeps first-run
- *      dev-mode bootstrap working without any CLI steps.
+ * Resolution order, the same in production and development:
+ *   1. The earliest-created `user` principal that isn't the `Developer`
+ *      seed: the operator who ran `sycamore principal create` first. The
+ *      order is by `created_at` (then `id`), so the choice is stable. A
+ *      bare `first()` returned rows in no defined order, which on a node
+ *      that had started in dev mode was the Developer seed, so programs
+ *      created from the CLI went to a principal the agent never sees.
+ *   2. Any other principal that isn't the seed (a gateway principal, say).
+ *   3. The `Developer` seed, if it's there. In development it's created
+ *      when missing, so first-run dev bootstrap needs no CLI steps; in
+ *      production, no principal at all is an error, since principals are
+ *      created with the admin CLI.
  */
 export async function resolveOperatorPrincipal(db: Knex, env: string): Promise<string> {
-  if (env === "production") {
-    // In production, principals are created via the admin CLI.
-    const first = await db("principals").first();
-    if (!first) {
-      throw new Error("No principals exist. Create one with: sycamore principal create");
-    }
-    return first.id as string;
-  }
-
-  // Dev mode: prefer an operator-created principal over the Developer seed,
-  // so once the operator has run `sycamore principal create` the daemon
-  // picks their identity up everywhere — including gateway-originated
-  // conversations that would otherwise stay stamped with `Developer`.
-  const operator = await db("principals").whereNot("id", DEV_PRINCIPAL_ID).first();
-  if (operator) {
-    return operator.id as string;
+  const operatorId = await findOperatorPrincipalId(db);
+  if (operatorId) {
+    return operatorId;
   }
 
   const existing = await db("principals").where("id", DEV_PRINCIPAL_ID).first();
+  if (env === "production") {
+    // In production, principals are created via the admin CLI.
+    if (!existing) {
+      throw new Error("No principals exist. Create one with: sycamore principal create");
+    }
+    return DEV_PRINCIPAL_ID;
+  }
+
   if (existing) {
     // Defensive: ensure the self-contact invariant still holds even if
     // the backfill migration was rolled back or the row deleted. Cheap
@@ -112,7 +125,7 @@ export async function resolveOperatorPrincipal(db: Knex, env: string): Promise<s
 
   await db("principals").insert({
     id: DEV_PRINCIPAL_ID,
-    kind: "user",
+    kind: PRINCIPAL_KIND_USER,
     display_name: DEV_PRINCIPAL_DISPLAY_NAME,
     auth_metadata: "{}",
     created_at: new Date().toISOString(),
