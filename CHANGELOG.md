@@ -6,6 +6,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-22
+
 ### Fixed
 
 - **Database passwords stay out of `ps`.** `database backup` and `restore` passed the Postgres connection URL, password included, to `pg_dump` and `psql` as an argument, and the MySQL password as `-p<password>`, so any user on the host could read it with `ps`. The password now goes in `PGPASSWORD` or `MYSQL_PWD`. It's also decoded from the URL first, so a password with punctuation in it works. Restore has tests for both clients against stub binaries.
