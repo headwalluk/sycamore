@@ -208,6 +208,46 @@ describe("POST /events", () => {
     expect(response.statusCode).toBe(400);
   });
 
+  it.each([
+    ["a non-object body", [1, 2, 3]],
+    ["a non-string kind", { kind: 42 }],
+    ["a whitespace-only kind", { kind: "   " }],
+    ["an over-long kind", { kind: "x".repeat(1000) }],
+    ["a non-string source", { kind: "deploy", source: { host: "web5" } }],
+    ["an empty source", { kind: "deploy", source: "" }],
+    ["a numeric conversation_id", { kind: "deploy", conversation_id: 7 }],
+    ["an empty conversation_id", { kind: "deploy", conversation_id: "" }],
+    ["an array as metadata", { kind: "deploy", metadata: ["a", "b"] }],
+    ["a string as metadata", { kind: "deploy", metadata: "status=ok" }],
+    ["metadata past the token limit", { kind: "deploy", metadata: { log: "y".repeat(20_000) } }],
+  ])("returns 400 and queues nothing for %s", async (_label, body) => {
+    const response = await server.inject({
+      method: "POST",
+      url: "/events",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key.plaintext}` },
+      payload: JSON.stringify(body),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(await db("trigger_queue").count({ count: "*" })).toEqual([{ count: 0 }]);
+  });
+
+  it("trims kind and source, and keeps metadata as sent", async () => {
+    const response = await post(
+      { kind: "  deploy.finished ", source: " web5 ", metadata: { release: "1.0.1", ok: true } },
+      key.plaintext,
+    );
+    expect(response.statusCode).toBe(202);
+
+    const row = (await db("trigger_queue").first()) as { payload: string };
+    expect(JSON.parse(row.payload)).toEqual({
+      kind: "event",
+      eventKind: "deploy.finished",
+      source: "web5",
+      metadata: { release: "1.0.1", ok: true },
+    });
+  });
+
   it("returns 404 for a nonexistent conversation_id", async () => {
     const response = await post({ kind: "test", conversation_id: randomUUID() }, key.plaintext);
     expect(response.statusCode).toBe(404);

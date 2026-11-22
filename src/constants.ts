@@ -497,6 +497,21 @@ export const UPLOAD_LIMITS = {
 } as const;
 
 /**
+ * Limits on a `POST /events` body. Every field ends up in the event's turn,
+ * so the limits are in estimated tokens (the project's one unit for
+ * LLM-bound size): enough for a label and a page of structured detail, not
+ * enough for a caller to fill the context window.
+ */
+export const EVENT_LIMITS = {
+  /** `kind`, the event's label ("cpu.alert", "deploy.finished"). */
+  KIND_MAX_TOKENS: 50,
+  /** `source`, who sent it ("web5", "grafana"). */
+  SOURCE_MAX_TOKENS: 50,
+  /** `metadata`, measured as the JSON the turn shows. */
+  METADATA_MAX_TOKENS: 2000,
+} as const;
+
+/**
  * Outbound files in chat (M59): the agent attaches a file to its reply with
  * `chat_attach`, and the client fetches it on demand. `[attachments] enabled`
  * is the switch.

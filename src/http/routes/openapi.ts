@@ -111,17 +111,23 @@ function buildSpec(): Record<string, unknown> {
                   properties: {
                     kind: {
                       type: "string",
-                      description: "Event kind identifier (e.g. cpu_alert, deploy, mail_arrived).",
+                      description:
+                        "Event kind identifier (e.g. cpu_alert, deploy, mail_arrived). " +
+                        "Trimmed; at most about 50 tokens.",
+                      minLength: 1,
                       example: "cpu_alert",
                     },
                     source: {
                       type: "string",
-                      description: "Origin system or hostname.",
+                      description: "Origin system or hostname. Trimmed; at most about 50 tokens.",
+                      minLength: 1,
                       example: "web5.example.com",
                     },
                     metadata: {
                       type: "object",
-                      description: "Arbitrary key-value metadata for the event.",
+                      description:
+                        "Arbitrary key-value metadata for the event. Shown to the agent as JSON, " +
+                        "so at most about 2000 tokens.",
                       additionalProperties: true,
                       example: { hostname: "web5", cpu_percent: 98, duration_seconds: 120 },
                     },
