@@ -12,6 +12,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ### Fixed
 
+- **A dream that applies only part of its reply no longer loses the rest.** The dream deleted its short-term input whenever any one output was written, so a bio update it couldn't file (no bio file, or a name matching more than one contact) or change events that failed to record were lost along with the input. Change events are now recorded before anything else is written, and a failure stops the dream with nothing written and short-term kept. Bio updates that can't be filed go in that night's long-term file under `## Bio updates not filed`, with the reason, and `sycamore memory dream` lists them. A reply whose only output is an unfiled bio update now retires its input too, instead of retrying it every night.
 - **Podman backups and restores fail safe.** `sycamore-podman backup` wrote its exports with no restrictive umask and set 0600 only afterwards, left half a set on a failed export, and skipped restarting the agent. It now writes under `umask 077` into a private staging directory, publishes the two files only once both are checked, and always restarts an agent that was running. `restore` deleted both volumes before importing either; it now checks both archives first, saves the current volumes under `~/.local/state/sycamore-podman/`, and puts them back and restarts the agent if an import fails. Both commands have tests against stub `podman` and `systemctl`.
 
 ## [1.0.1] - 2026-11-22

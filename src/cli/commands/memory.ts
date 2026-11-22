@@ -128,6 +128,9 @@ export function registerMemoryCommands(program: Command, db: Knex): void {
       if (result.bioUpdates.length > 0) {
         console.log(`  Bio updates:      ${result.bioUpdates.join(", ")}`);
       }
+      if (result.bioUpdatesNotFiled.length > 0) {
+        console.log(`  Not filed (kept in long-term): ${result.bioUpdatesNotFiled.join(", ")}`);
+      }
       if (result.headlinesRegenerated.length > 0) {
         console.log(`  Headlines:        ${result.headlinesRegenerated.join(", ")}`);
       }

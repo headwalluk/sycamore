@@ -714,8 +714,15 @@ describe("runDream with change events", () => {
     expect(readdirSync(join(root, "memory", "long-term"))).toEqual([]);
   });
 
-  it("keeps short-term when the only output is a bio for a contact that doesn't exist", async () => {
-    registerProvider(new StubProvider({}, "## Bio updates\n\n### Nobody Known\n- Likes tea."));
+  function longTermText(): string {
+    const dir = join(root, "memory", "long-term");
+    return readdirSync(dir)
+      .map((file) => readFileSync(join(dir, file), "utf-8"))
+      .join("\n");
+  }
+
+  it("keeps a bio update for an unknown contact in long-term, then clears short-term", async () => {
+    registerProvider(new StubProvider({}, "## Bio updates\n\n### Robin Ashby\n- Likes tea."));
 
     const result = await runDream(dreamDeps(), {
       modelAlias: "fast",
@@ -724,7 +731,63 @@ describe("runDream with change events", () => {
     });
 
     expect(result.bioUpdates).toEqual([]);
+    expect(result.bioUpdatesNotFiled).toEqual(["Robin Ashby"]);
+    const longTerm = longTermText();
+    expect(longTerm).toContain("## Bio updates not filed");
+    expect(longTerm).toMatch(
+      /### Robin Ashby\n\nNot filed: no bio file at robin-ashby\.md\.\n\n- Likes tea\./,
+    );
+    expect(existsSync(shortTermFile())).toBe(false);
+  });
+
+  it("keeps the unfiled bio update alongside the run's other long-term output", async () => {
+    registerProvider(
+      new StubProvider(
+        {},
+        "## Long-term updates\n\n### Sycamore\n- Email is the operator channel.\n\n" +
+          "## Bio updates\n\n### Robin Ashby\n- Likes tea.",
+      ),
+    );
+
+    const result = await runDream(dreamDeps(), {
+      modelAlias: "fast",
+      temperature: 0.2,
+      maxTokens: 4096,
+    });
+
+    expect(result.longTermUpdated).toBe(true);
+    expect(readdirSync(join(root, "memory", "long-term"))).toHaveLength(1);
+    const longTerm = longTermText();
+    expect(longTerm).toContain("- Email is the operator channel.");
+    expect(longTerm).toContain("- Likes tea.");
+    expect(existsSync(shortTermFile())).toBe(false);
+  });
+
+  it("writes nothing and keeps short-term when change events can't be recorded", async () => {
+    // Reads still work (the dream lists recent changes first); only the insert fails.
+    await db.raw(
+      "CREATE TRIGGER refuse_change_insert BEFORE INSERT ON memory_changes " +
+        "BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
+    );
+    registerProvider(
+      new StubProvider(
+        {},
+        "## Long-term updates\n\n### Sycamore\n- WhatsApp was removed.\n\n" +
+          "## Core updates\n- Email is the operator channel.\n\n" +
+          "## Changes\n- 2026-10-11 | WhatsApp support was removed | WhatsApp, whatsapp_send",
+      ),
+    );
+
+    const result = await runDream(dreamDeps(), {
+      modelAlias: "fast",
+      temperature: 0.2,
+      maxTokens: 4096,
+    });
+
+    expect(result.dreamed).toBe(false);
     expect(existsSync(shortTermFile())).toBe(true);
+    expect(readdirSync(join(root, "memory", "long-term"))).toEqual([]);
+    expect(readFileSync(join(root, "memory", "core.md"), "utf-8")).toBe(CORE);
   });
 
   it("clears short-term once something was written", async () => {
