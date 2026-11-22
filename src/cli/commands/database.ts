@@ -35,6 +35,82 @@ function getDbConnectionString(): string | undefined {
   return typeof conn === "string" ? conn : undefined;
 }
 
+const MYSQL_DEFAULT_PORT = "3306";
+
+/** How to run a database client: its arguments and its environment. */
+export interface ClientInvocation {
+  args: string[];
+  env: NodeJS.ProcessEnv;
+}
+
+/** What a restore run reports: success, or psql's or mysql's own reason. */
+export type RestoreResult = { ok: true } | { ok: false; reason: string };
+
+/**
+ * psql / pg_dump arguments for a connection URL. The password moves out of
+ * the URL into `PGPASSWORD`, because arguments are visible to every user on
+ * the host through `ps`, and the environment isn't. URL parts are
+ * percent-encoded, so the password is decoded on the way.
+ */
+export function postgresInvocation(connStr: string, leadingArgs: string[] = []): ClientInvocation {
+  const url = new URL(connStr);
+  const password = decodeURIComponent(url.password);
+  url.password = "";
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (password !== "") env.PGPASSWORD = password;
+  return { args: [...leadingArgs, url.toString()], env };
+}
+
+/**
+ * mysql / mysqldump arguments for a connection URL. The password goes in
+ * `MYSQL_PWD`, not `-p<password>`, which would show in `ps`.
+ */
+export function mysqlInvocation(connStr: string): ClientInvocation {
+  const url = new URL(connStr);
+  const password = decodeURIComponent(url.password);
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (password !== "") env.MYSQL_PWD = password;
+  const args = [
+    `-h${url.hostname}`,
+    `-P${url.port || MYSQL_DEFAULT_PORT}`,
+    `-u${decodeURIComponent(url.username)}`,
+    decodeURIComponent(url.pathname.slice(1)), // database name
+  ];
+  return { args, env };
+}
+
+/**
+ * Run a client that reads SQL on stdin: from `input` when given (tests),
+ * otherwise from this process's stdin. No shell is involved.
+ */
+function runRestoreClient(
+  binary: string,
+  invocation: ClientInvocation,
+  input?: Buffer,
+): RestoreResult {
+  const result = spawnSync(binary, invocation.args, {
+    env: invocation.env,
+    ...(input === undefined
+      ? { stdio: ["inherit", "pipe", "pipe"] as const }
+      : { input, stdio: ["pipe", "pipe", "pipe"] as const }),
+  });
+  if (result.status === 0) {
+    return { ok: true };
+  }
+  const reason = result.error?.message ?? result.stderr?.toString().trim();
+  return { ok: false, reason: reason || "unknown error" };
+}
+
+/** Restore a Postgres database from SQL with psql. */
+export function restorePostgres(connStr: string, input?: Buffer): RestoreResult {
+  return runRestoreClient("psql", postgresInvocation(connStr), input);
+}
+
+/** Restore a MySQL database from SQL with mysql. */
+export function restoreMysql(connStr: string, input?: Buffer): RestoreResult {
+  return runRestoreClient("mysql", mysqlInvocation(connStr), input);
+}
+
 export function registerDatabaseCommands(program: Command, db: Knex): void {
   const cmd = program
     .command("database")
@@ -115,7 +191,9 @@ export function registerDatabaseCommands(program: Command, db: Knex): void {
           return;
         }
 
-        const result = spawnSync("pg_dump", ["--no-owner", "--no-acl", connStr], {
+        const invocation = postgresInvocation(connStr, ["--no-owner", "--no-acl"]);
+        const result = spawnSync("pg_dump", invocation.args, {
+          env: invocation.env,
           stdio: ["ignore", "inherit", "pipe"],
         });
 
@@ -131,17 +209,9 @@ export function registerDatabaseCommands(program: Command, db: Knex): void {
           return;
         }
 
-        // Parse the connection URL for mysqldump.
-        const url = new URL(connStr);
-        const args = [
-          `-h${url.hostname}`,
-          `-P${url.port || "3306"}`,
-          `-u${url.username}`,
-          ...(url.password ? [`-p${url.password}`] : []),
-          url.pathname.slice(1), // database name
-        ];
-
-        const result = spawnSync("mysqldump", args, {
+        const invocation = mysqlInvocation(connStr);
+        const result = spawnSync("mysqldump", invocation.args, {
+          env: invocation.env,
           stdio: ["ignore", "inherit", "pipe"],
         });
 
@@ -198,15 +268,11 @@ export function registerDatabaseCommands(program: Command, db: Knex): void {
           return;
         }
 
-        // The connection string goes to psql as an argument, with no shell
-        // in between, so punctuation in it reaches psql unchanged.
-        const result = spawnSync("psql", [connStr], {
-          stdio: ["inherit", "pipe", "pipe"],
-        });
-
-        if (result.status !== 0) {
-          const reason = result.error?.message ?? result.stderr?.toString().trim();
-          console.error(`psql restore failed: ${reason || "unknown error"}`);
+        // No shell in between, so punctuation in the URL reaches psql
+        // unchanged; the password travels in the environment.
+        const result = restorePostgres(connStr);
+        if (!result.ok) {
+          console.error(`psql restore failed: ${result.reason}`);
           process.exitCode = 1;
         } else {
           console.error("Database restored successfully.");
@@ -219,23 +285,9 @@ export function registerDatabaseCommands(program: Command, db: Knex): void {
           return;
         }
 
-        const url = new URL(connStr);
-        const args = [
-          `-h${url.hostname}`,
-          `-P${url.port || "3306"}`,
-          `-u${url.username}`,
-          ...(url.password ? [`-p${url.password}`] : []),
-          url.pathname.slice(1),
-        ];
-
-        const result = spawnSync("mysql", args, {
-          stdio: ["inherit", "pipe", "pipe"],
-        });
-
-        if (result.status !== 0) {
-          console.error(
-            `mysql restore failed: ${result.stderr?.toString().trim() || "unknown error"}`,
-          );
+        const result = restoreMysql(connStr);
+        if (!result.ok) {
+          console.error(`mysql restore failed: ${result.reason}`);
           process.exitCode = 1;
         } else {
           console.error("Database restored successfully.");
