@@ -2,8 +2,12 @@
  * `web_fetch` tool — retrieve a URL and return its content as markdown.
  *
  * The tool layer owns:
- *   - Input validation (URL parse, scheme allowlist, RFC1918 guard).
- *   - Default resolution (size/timeout/user-agent from config, per-call overrides).
+ *   - Input validation (URL parse, scheme allowlist) and the internal-address
+ *     permission. The address policy itself is enforced at connect time on
+ *     every hop (`guarded-request.ts`, `address-policy.ts`); the tool's own
+ *     check only catches what needs no DNS, so the refusal reads clearly.
+ *   - Default resolution (size/timeout/user-agent from config). Per-call
+ *     overrides may lower the operator's size and timeout, never raise them.
  *   - Error normalization (backends return typed errors; we map to ToolResult).
  *   - Audit hook (`provider` recorded in side_effects; cost estimate attached
  *     where the backend supplies one).
@@ -12,19 +16,17 @@
  * plug in behind the `WebFetchBackend` interface with no tool-layer changes.
  */
 
-import { promises as dns } from "node:dns";
-import { isIP } from "node:net";
 import { PROJECT } from "../../constants.js";
 import { log } from "../../lib/log.js";
 import { HARD_FALLBACK_LOCALE } from "../../locale/index.js";
 import { fetchedNow } from "../result-times.js";
 import type { SideEffectRef, Tool, ToolContext, ToolResult } from "../types.js";
+import { checkDestination } from "./guarded-request.js";
 import { RobotsCache } from "./robots.js";
 import type {
   NormalizedWebFetchRequest,
   WebFetchBackend,
   WebFetchError,
-  WebFetchErrorCode,
   WebFetchInput,
   WebFetchOutput,
 } from "./types.js";
@@ -68,105 +70,31 @@ export const WEB_FETCH_DEFAULTS: WebFetchToolConfig = {
   defaultLocale: HARD_FALLBACK_LOCALE,
 };
 
-// ── URL validation ───────────────────────────────────────────────
+export { isInternalAddress } from "./address-policy.js";
 
-const ALLOWED_SCHEMES = ["http:", "https:"];
-
-/** Hostnames that are always considered internal, regardless of DNS. */
-const INTERNAL_HOSTNAME_SUFFIXES = [".local", ".internal", ".localhost"];
+// ── Per-call limits ──────────────────────────────────────────────
 
 /**
- * Result of the URL pre-flight check. `internal` means the resolved host
- * points at RFC1918/loopback/link-local space; the tool then decides
- * whether to allow the fetch based on operator + per-call flags.
+ * A model-supplied limit, held to the operator's: a positive finite value
+ * at or below `ceiling` is used as given, a larger one is cut to `ceiling`,
+ * and anything else (missing, zero, negative, NaN) means the ceiling.
  */
-interface UrlCheckOutcome {
-  ok: true;
-  parsed: URL;
-  internal: boolean;
-}
-type UrlCheckResult = UrlCheckOutcome | { ok: false; code: WebFetchErrorCode; message: string };
-
-async function validateUrl(raw: string): Promise<UrlCheckResult> {
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    return { ok: false, code: "invalid_url", message: `Malformed URL: ${raw}` };
+function limitFromCall(requested: number | undefined, ceiling: number, name: string): number {
+  if (requested === undefined) return ceiling;
+  const isUsable = Number.isFinite(requested) && requested > 0;
+  if (!isUsable) {
+    log.warn("web_fetch: ignoring an unusable per-call limit", { name, requested, ceiling });
+    return ceiling;
   }
-
-  if (!ALLOWED_SCHEMES.includes(parsed.protocol)) {
-    return {
-      ok: false,
-      code: "scheme_not_allowed",
-      message: `Scheme "${parsed.protocol}" not allowed. Use http:// or https://.`,
-    };
+  if (requested > ceiling) {
+    log.info("web_fetch: per-call limit above the operator's, using the operator's", {
+      name,
+      requested,
+      ceiling,
+    });
+    return ceiling;
   }
-
-  const host = parsed.hostname.toLowerCase();
-
-  // Empty host (e.g. http:///path) — malformed in spirit.
-  if (!host) {
-    return { ok: false, code: "invalid_url", message: `URL has no host: ${raw}` };
-  }
-
-  // Literal IP: check directly against private ranges.
-  const ipVersion = isIP(host);
-  if (ipVersion !== 0) {
-    return { ok: true, parsed, internal: isInternalAddress(host) };
-  }
-
-  // Obvious internal hostnames, before we even try DNS.
-  if (host === "localhost" || INTERNAL_HOSTNAME_SUFFIXES.some((s) => host.endsWith(s))) {
-    return { ok: true, parsed, internal: true };
-  }
-
-  // Resolve to catch DNS rebinding / private-A-records.
-  let addresses: string[];
-  try {
-    const records = await dns.lookup(host, { all: true });
-    addresses = records.map((r) => r.address);
-  } catch (err: unknown) {
-    return {
-      ok: false,
-      code: "network_error",
-      message: `DNS lookup failed for ${host}: ${(err as Error).message}`,
-    };
-  }
-
-  const anyInternal = addresses.some(isInternalAddress);
-  return { ok: true, parsed, internal: anyInternal };
-}
-
-/**
- * Check a literal IP string against RFC1918 / loopback / link-local /
- * IPv4-mapped-IPv6 / unique-local-IPv6. Not exhaustive (skips multicast,
- * documentation blocks, etc.) but covers the threat model: don't let
- * the agent reach local admin interfaces.
- */
-export function isInternalAddress(ip: string): boolean {
-  const normalized = ip.toLowerCase();
-
-  // IPv6 loopback + unique local + link-local.
-  if (normalized === "::1") return true;
-  if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
-  if (normalized.startsWith("fe80:")) return true;
-
-  // IPv4-mapped IPv6 (::ffff:a.b.c.d).
-  const mapped = /^::ffff:([0-9.]+)$/.exec(normalized);
-  const v4 = mapped ? mapped[1] : normalized;
-
-  const octets = v4.split(".").map(Number);
-  if (octets.length !== 4 || octets.some((n) => Number.isNaN(n))) return false;
-
-  const [a, b] = octets;
-  if (a === 10) return true; // 10.0.0.0/8
-  if (a === 127) return true; // loopback
-  if (a === 169 && b === 254) return true; // link-local
-  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-  if (a === 192 && b === 168) return true; // 192.168.0.0/16
-  if (a === 0) return true; // "this network"
-  return false;
+  return requested;
 }
 
 // ── Error mapping ────────────────────────────────────────────────
@@ -194,6 +122,8 @@ function failure(url: string, error: WebFetchError): ToolResult<WebFetchOutput> 
 }
 
 // ── Tool factory ─────────────────────────────────────────────────
+
+const MS_PER_SECOND = 1000;
 
 export interface WebFetchToolDeps {
   /** Robots.txt cache. One per process; tests inject a fresh instance. */
@@ -224,11 +154,11 @@ export function createWebFetchTool(
         },
         max_bytes: {
           type: "number",
-          description: `Override the default max response size (${config.maxResponseBytes} bytes).`,
+          description: `Lower the max response size. At most ${config.maxResponseBytes} bytes (the operator's limit), which is also the default.`,
         },
         timeout_seconds: {
           type: "number",
-          description: `Override the default request timeout (${config.timeoutSeconds} seconds).`,
+          description: `Lower the request timeout. At most ${config.timeoutSeconds} seconds (the operator's limit), which is also the default.`,
         },
         respect_robots_txt: {
           type: "boolean",
@@ -266,35 +196,35 @@ export function createWebFetchTool(
       input: WebFetchInput,
       context?: ToolContext,
     ): Promise<ToolResult<WebFetchOutput>> {
-      const check = await validateUrl(input.url);
-      if (!check.ok) {
-        return failure(input.url, { code: check.code, message: check.message });
-      }
+      // Internal destinations need both operator config AND per-call opt-in.
+      const operatorAllows = config.allowInternal;
+      const callerOptsIn = input.allow_internal === true;
+      const allowInternal = operatorAllows && callerOptsIn;
+      const internalAdvice = operatorAllows
+        ? "Pass allow_internal=true to override."
+        : "Set [tools.web_fetch] allow_internal = true in sycamore.toml to enable.";
 
-      // Internal-address gate: needs both operator config AND per-call opt-in.
-      if (check.internal) {
-        const operatorAllows = config.allowInternal;
-        const callerOptsIn = input.allow_internal === true;
-        if (!(operatorAllows && callerOptsIn)) {
-          return failure(input.url, {
-            code: "internal_address_blocked",
-            message:
-              `Refusing to fetch internal address: ${check.parsed.hostname}. ` +
-              (operatorAllows
-                ? "Pass allow_internal=true to override."
-                : "Set [tools.web_fetch] allow_internal = true in sycamore.toml to enable."),
-          });
-        }
+      const check = checkDestination(input.url, allowInternal);
+      if (!check.ok) {
+        const message =
+          check.code === "internal_address_blocked"
+            ? `${check.message} ${internalAdvice}`
+            : check.message;
+        return failure(input.url, { code: check.code, message });
       }
 
       const respectRobots = input.respect_robots_txt ?? config.respectRobotsTxt;
       if (respectRobots === false) {
         log.warn("web_fetch: robots.txt respect disabled for this call", {
-          url: check.parsed.toString(),
+          url: check.url.toString(),
           operator_default: config.respectRobotsTxt,
         });
       } else {
-        const decision = await robotsCache.isAllowed(check.parsed.toString(), config.userAgent);
+        const decision = await robotsCache.isAllowed(
+          check.url.toString(),
+          config.userAgent,
+          allowInternal,
+        );
         if (!decision.allowed) {
           return failure(input.url, {
             code: "robots_blocked",
@@ -305,19 +235,31 @@ export function createWebFetchTool(
 
       const acceptLanguage = context?.locale ?? config.defaultLocale;
 
+      const maxBytes = limitFromCall(input.max_bytes, config.maxResponseBytes, "max_bytes");
+      const timeoutSeconds = limitFromCall(
+        input.timeout_seconds,
+        config.timeoutSeconds,
+        "timeout_seconds",
+      );
+
       const request: NormalizedWebFetchRequest = {
-        url: check.parsed.toString(),
-        maxBytes: Math.max(1, input.max_bytes ?? config.maxResponseBytes),
-        timeoutMs: Math.max(1, (input.timeout_seconds ?? config.timeoutSeconds) * 1000),
+        url: check.url.toString(),
+        maxBytes: Math.max(1, Math.floor(maxBytes)),
+        timeoutMs: Math.max(1, Math.round(timeoutSeconds * MS_PER_SECOND)),
         userAgent: config.userAgent,
         maxRedirects: config.maxRedirects,
         acceptLanguage,
+        allowInternal,
       };
 
       const outcome = await backend.fetch(request);
 
       if (!outcome.ok) {
-        return failure(input.url, outcome.error);
+        const isInternalRefusal = outcome.error.code === "internal_address_blocked";
+        const error = isInternalRefusal
+          ? { ...outcome.error, message: `${outcome.error.message} ${internalAdvice}` }
+          : outcome.error;
+        return failure(input.url, error);
       }
 
       const output: WebFetchOutput = {

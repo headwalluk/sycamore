@@ -116,12 +116,12 @@
 
 # [tools.web_fetch]
 # backend = "native-readability"   # also: future hosted backends (e.g. jina)
-# max_response_bytes = 5_242_880    # 5 MB cap
+# max_response_bytes = 5_242_880    # 5 MB cap (a call can ask for less, never more)
 # max_redirects = 5
-# timeout_seconds = 30
+# timeout_seconds = 30             # also a ceiling for per-call timeouts
 # user_agent = "Sycamore/0.x (+https://sycamore-ai.net/)"
 # respect_robots_txt = true         # per-call override allowed; opting out is audited
-# allow_internal = false            # gate for RFC1918 / loopback fetches
+# allow_internal = false            # gate for internal addresses, checked on every hop
 
 # [tools.shell_exec]
 # Bounded output (M47): a single command can return more than a conversation's

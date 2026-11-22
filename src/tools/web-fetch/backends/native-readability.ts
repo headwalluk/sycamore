@@ -1,8 +1,10 @@
 /**
  * `native-readability` backend for `web_fetch`.
  *
- * Node's built-in `fetch` plus `linkedom` + `@mozilla/readability` for
- * main-content extraction, plus `turndown` for HTML → markdown.
+ * A guarded `node:http(s)` GET (see `../guarded-request.ts`: the
+ * destination policy is applied at connect time on every redirect hop),
+ * plus `linkedom` + `@mozilla/readability` for main-content extraction and
+ * `turndown` for HTML → markdown.
  *
  * No API key, no third-party network dependency beyond the target URL.
  * Handles the ~70% case of well-formed news / blog / docs pages. Fails
@@ -14,6 +16,7 @@ import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { log } from "../../../lib/log.js";
+import { followRedirects, readBodyWithCap } from "../guarded-request.js";
 import type {
   NormalizedWebFetchRequest,
   WebFetchBackend,
@@ -125,55 +128,46 @@ async function performFetch(request: NormalizedWebFetchRequest): Promise<FetchOu
   const timer = setTimeout(() => controller.abort(), request.timeoutMs);
 
   try {
-    let currentUrl = request.url;
-    let redirectsFollowed = 0;
-
-    while (true) {
-      const response = await globalThis.fetch(currentUrl, {
-        method: "GET",
-        signal: controller.signal,
-        redirect: "manual",
-        headers: {
-          "User-Agent": request.userAgent,
-          "Accept-Language": request.acceptLanguage,
-          Accept: "text/html,application/xhtml+xml,text/plain,text/markdown;q=0.9,*/*;q=0.5",
-        },
-      });
-
-      // Manual redirect handling so we can enforce the cap.
-      if (response.status >= 300 && response.status < 400 && response.headers.get("location")) {
-        if (redirectsFollowed >= request.maxRedirects) {
-          return {
-            ok: false,
-            error: {
-              code: "http_error",
-              message: `Too many redirects (>${request.maxRedirects}) starting at ${request.url}`,
-              status: response.status,
-              provider: BACKEND_NAME,
-            },
-          };
-        }
-        const location = response.headers.get("location")!;
-        currentUrl = new URL(location, currentUrl).toString();
-        redirectsFollowed++;
-        continue;
-      }
-
-      const contentType = response.headers.get("content-type") ?? "";
-      const { buffer, bytesFetched, truncated } = await readBodyWithCap(response, request.maxBytes);
-
+    const followed = await followRedirects(request.url, {
+      headers: {
+        "User-Agent": request.userAgent,
+        "Accept-Language": request.acceptLanguage,
+        Accept: "text/html,application/xhtml+xml,text/plain,text/markdown;q=0.9,*/*;q=0.5",
+      },
+      signal: controller.signal,
+      allowInternal: request.allowInternal,
+      maxRedirects: request.maxRedirects,
+    });
+    if (!followed.ok) {
       return {
-        ok: true,
-        value: {
-          status: response.status,
-          finalUrl: currentUrl,
-          contentType,
-          buffer,
-          bytesFetched,
-          truncated,
+        ok: false,
+        error: {
+          code: followed.code,
+          message: followed.message,
+          ...(followed.status === undefined ? {} : { status: followed.status }),
+          provider: BACKEND_NAME,
         },
       };
     }
+
+    const { response, finalUrl } = followed;
+    const contentType = headerValue(response.headers["content-type"]);
+    const { buffer, bytesFetched, truncated } = await readBodyWithCap(
+      response.body,
+      request.maxBytes,
+    );
+
+    return {
+      ok: true,
+      value: {
+        status: response.status,
+        finalUrl,
+        contentType,
+        buffer,
+        bytesFetched,
+        truncated,
+      },
+    };
   } catch (err: unknown) {
     return { ok: false, error: mapFetchError(err, request.url) };
   } finally {
@@ -181,52 +175,10 @@ async function performFetch(request: NormalizedWebFetchRequest): Promise<FetchOu
   }
 }
 
-/**
- * Stream the body into memory up to `maxBytes`. Returns the bytes we
- * read plus the true count (so the audit trail reflects what the origin
- * actually sent, up to the point we stopped reading).
- */
-async function readBodyWithCap(
-  response: Response,
-  maxBytes: number,
-): Promise<{ buffer: Uint8Array; bytesFetched: number; truncated: boolean }> {
-  if (!response.body) {
-    return { buffer: new Uint8Array(0), bytesFetched: 0, truncated: false };
-  }
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  let truncated = false;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-
-    total += value.byteLength;
-    if (total > maxBytes) {
-      const keep = value.byteLength - (total - maxBytes);
-      if (keep > 0) chunks.push(value.subarray(0, keep));
-      truncated = true;
-      try {
-        await reader.cancel();
-      } catch {
-        /* ignore */
-      }
-      break;
-    }
-    chunks.push(value);
-  }
-
-  const finalSize = truncated ? maxBytes : total;
-  const buffer = new Uint8Array(finalSize);
-  let offset = 0;
-  for (const chunk of chunks) {
-    buffer.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { buffer, bytesFetched: total, truncated };
+/** A header Node may give as a string or a list, as one string. */
+function headerValue(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value.join(", ");
+  return value ?? "";
 }
 
 function mapFetchError(err: unknown, url: string): WebFetchError {

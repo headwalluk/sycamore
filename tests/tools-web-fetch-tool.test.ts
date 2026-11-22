@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { vi } from "vitest";
-import { RobotsCache } from "../src/tools/web-fetch/robots.js";
+import { RobotsCache, type RobotsFetcher } from "../src/tools/web-fetch/robots.js";
 import {
   createWebFetchTool,
   isInternalAddress,
@@ -17,8 +17,8 @@ import type {
 
 /** RobotsCache that never fetches the network — every origin is "no rules". */
 function emptyRobotsCache(): RobotsCache {
-  const fetcher = vi.fn(async () => new Response("", { status: 404 }));
-  return new RobotsCache({ fetcher: fetcher as unknown as typeof fetch });
+  const fetcher = vi.fn<RobotsFetcher>(async () => ({ status: 404, text: "" }));
+  return new RobotsCache({ fetcher });
 }
 
 /** Build the tool with a stub robots cache so tests never hit the network. */
@@ -73,6 +73,29 @@ describe("isInternalAddress", () => {
     ["172.32.0.1", false],
     ["172.15.0.1", false],
     ["2001:4860:4860::8888", false],
+    // Ranges the first classifier missed.
+    ["100.64.0.1", true], // CGNAT
+    ["0.0.0.0", true],
+    ["224.0.0.251", true], // multicast (mDNS)
+    ["255.255.255.255", true],
+    ["198.18.0.1", true], // benchmarking
+    ["192.0.2.10", true], // documentation
+    ["::", true],
+    ["ff02::1", true], // IPv6 multicast
+    ["fec0::1", true], // site-local
+    ["2001:db8::1", true], // documentation
+    // IPv4 carried inside IPv6, judged by the IPv4 address.
+    ["::ffff:7f00:1", true], // mapped, hex spelling of 127.0.0.1
+    ["::ffff:10.1.2.3", true],
+    ["::ffff:8.8.8.8", false],
+    ["64:ff9b::a9fe:a9fe", true], // NAT64 of 169.254.169.254
+    ["64:ff9b::808:808", false], // NAT64 of 8.8.8.8
+    ["2002:c0a8:101::1", true], // 6to4 of 192.168.1.1
+    ["2002:808:808::1", false], // 6to4 of 8.8.8.8
+    ["::127.0.0.1", true], // IPv4-compatible
+    ["[::1]", true], // bracketed, as URL.hostname gives it
+    ["FD12:3456::1", true], // upper case
+    ["not-an-ip", true], // unreadable values never pass
   ])("%s → %s", (ip, expected) => {
     expect(isInternalAddress(ip)).toBe(expected);
   });
@@ -163,6 +186,109 @@ describe("web_fetch tool", () => {
     expect(seen?.maxBytes).toBe(12345);
     expect(seen?.timeoutMs).toBe(7000);
     expect(seen?.userAgent).toBe(WEB_FETCH_DEFAULTS.userAgent);
+    expect(seen?.allowInternal).toBe(false);
+  });
+
+  it("holds per-call size and timeout to the operator's limits", async () => {
+    const seen: NormalizedWebFetchRequest[] = [];
+    const backend = makeStubBackend({
+      async fetch(req) {
+        seen.push(req);
+        return {
+          ok: true,
+          result: {
+            final_url: req.url,
+            status: 200,
+            content_type: "text/plain",
+            content: "",
+            bytes_fetched: 0,
+            truncated: false,
+          },
+        };
+      },
+    });
+    const config = makeConfig({ maxResponseBytes: 1000, timeoutSeconds: 10 });
+    const tool = buildTool(backend, config);
+
+    await tool.handler(
+      { url: "http://example.com/", max_bytes: 10_000_000, timeout_seconds: 3600 },
+      ctx,
+    );
+    await tool.handler(
+      { url: "http://example.com/", max_bytes: Number.NaN, timeout_seconds: -5 },
+      ctx,
+    );
+    await tool.handler({ url: "http://example.com/" }, ctx);
+
+    for (const request of seen) {
+      expect(request.maxBytes).toBe(1000);
+      expect(request.timeoutMs).toBe(10_000);
+    }
+    expect(seen).toHaveLength(3);
+  });
+
+  it("passes the combined internal permission to the backend", async () => {
+    let seen: NormalizedWebFetchRequest | undefined;
+    const backend = makeStubBackend({
+      async fetch(req) {
+        seen = req;
+        return {
+          ok: true,
+          result: {
+            final_url: req.url,
+            status: 200,
+            content_type: "text/plain",
+            content: "",
+            bytes_fetched: 0,
+            truncated: false,
+          },
+        };
+      },
+    });
+    const tool = buildTool(backend, makeConfig({ allowInternal: true }));
+
+    await tool.handler({ url: "http://example.com/" }, ctx);
+    expect(seen?.allowInternal).toBe(false);
+
+    await tool.handler({ url: "http://example.com/", allow_internal: true }, ctx);
+    expect(seen?.allowInternal).toBe(true);
+  });
+
+  it("adds the operator advice to an internal refusal from the backend", async () => {
+    const backend = makeStubBackend({
+      async fetch() {
+        return {
+          ok: false,
+          error: {
+            code: "internal_address_blocked",
+            message:
+              "Refusing to fetch internal address: wren.example.test (resolves to 10.0.0.7).",
+            provider: "stub",
+          },
+        };
+      },
+    });
+    const tool = buildTool(backend);
+
+    const result = await tool.handler({ url: "http://wren.example.test/" }, ctx);
+
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe("internal_address_blocked");
+    expect(result.error?.message).toMatch(
+      /resolves to 10\.0\.0\.7.*allow_internal = true in sycamore\.toml/,
+    );
+  });
+
+  it("blocks bracketed IPv6 loopback and the cloud metadata address by default", async () => {
+    const tool = buildTool(makeStubBackend());
+    for (const url of [
+      "http://[::1]:8080/",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://2130706433/",
+    ]) {
+      const result = await tool.handler({ url }, ctx);
+      expect(result.error?.code).toBe("internal_address_blocked");
+    }
   });
 
   it("wraps backend success into WebFetchOutput with provider + fetched_at", async () => {
@@ -181,14 +307,11 @@ describe("web_fetch tool", () => {
   });
 
   it("blocks fetches disallowed by robots.txt", async () => {
-    const fetcher = vi.fn(async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/robots.txt")) {
-        return new Response("User-agent: *\nDisallow: /private\n", { status: 200 });
-      }
-      return new Response("", { status: 404 });
-    });
-    const robotsCache = new RobotsCache({ fetcher: fetcher as unknown as typeof fetch });
+    const fetcher = vi.fn<RobotsFetcher>(async () => ({
+      status: 200,
+      text: "User-agent: *\nDisallow: /private\n",
+    }));
+    const robotsCache = new RobotsCache({ fetcher });
     const tool = buildTool(makeStubBackend(), makeConfig(), robotsCache);
     const result = await tool.handler({ url: "http://example.com/private/foo" }, ctx);
     expect(result.success).toBe(false);
@@ -196,14 +319,11 @@ describe("web_fetch tool", () => {
   });
 
   it("skips the robots.txt check when the caller sets respect_robots_txt=false", async () => {
-    const fetcher = vi.fn(async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/robots.txt")) {
-        return new Response("User-agent: *\nDisallow: /\n", { status: 200 });
-      }
-      return new Response("", { status: 404 });
-    });
-    const robotsCache = new RobotsCache({ fetcher: fetcher as unknown as typeof fetch });
+    const fetcher = vi.fn<RobotsFetcher>(async () => ({
+      status: 200,
+      text: "User-agent: *\nDisallow: /\n",
+    }));
+    const robotsCache = new RobotsCache({ fetcher });
     const tool = buildTool(makeStubBackend(), makeConfig(), robotsCache);
     const result = await tool.handler(
       { url: "http://example.com/x", respect_robots_txt: false },

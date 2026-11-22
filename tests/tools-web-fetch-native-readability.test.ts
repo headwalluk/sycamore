@@ -119,6 +119,8 @@ function makeRequest(
     userAgent: "Sycamore-test/0.0",
     maxRedirects: 5,
     acceptLanguage: "en-GB",
+    // The fixture server listens on 127.0.0.1.
+    allowInternal: true,
     ...overrides,
   };
 }

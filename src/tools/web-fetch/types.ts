@@ -117,6 +117,13 @@ export interface NormalizedWebFetchRequest {
    * add quality weights or language lists.
    */
   acceptLanguage: string;
+  /**
+   * May this request, and every redirect it follows, reach an internal
+   * address? True only when the operator allows it and the call asked.
+   * A backend that connects to the target itself must enforce this at
+   * connect time, on every hop.
+   */
+  allowInternal: boolean;
 }
 
 /**

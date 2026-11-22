@@ -351,8 +351,22 @@ at default unless the inline slices are too small or large for your work.
 Native HTML-to-readable-text fetching. The knobs you might touch:
 `max_response_bytes` (5 MB default cap), `timeout_seconds` (30),
 `respect_robots_txt` (true: opting out per-call is audited), and
-`allow_internal` (false: the gate for fetching RFC1918 / loopback addresses).
+`allow_internal` (false: the gate for fetching internal addresses).
 Leave the rest at default.
+
+`max_response_bytes` and `timeout_seconds` are ceilings as well as defaults:
+the agent can ask for less on a call, never more.
+
+"Internal" means anything that isn't ordinary public unicast: loopback,
+private and CGNAT ranges, link-local (including the cloud metadata address
+`169.254.169.254`), IPv6 unique-local and link-local, multicast, reserved and
+documentation blocks, IPv6 addresses that carry one of those IPv4 addresses
+(mapped, NAT64, 6to4), and host names ending `.local`, `.internal`,
+`.localhost` or `.home.arpa`. The check runs when each connection is made, on
+every redirect, and for `robots.txt` too, and the connection goes to the
+address that was checked. A host with any internal DNS answer is refused. With
+`allow_internal = true`, the agent still has to pass `allow_internal: true` on
+the call.
 
 ### `[tools.web_search]`
 
