@@ -99,8 +99,13 @@ import { receiveUpload, type UploadPaths, type UploadPolicy } from "../uploads/a
 import { buildWaitingFileNote } from "../uploads/note.js";
 import { listAttachmentsForTurns, readAttachment } from "../attachments/store.js";
 
+/** The admission and backpressure limits, as numbers (tests pass smaller ones). */
+export type SocketAdmissionLimits = { [K in keyof typeof SOCKET_ADMISSION_LIMITS]: number };
+
 export interface ChatSocketDeps {
   db: Knex;
+  /** Test seam: smaller admission and backpressure limits. Production uses the defaults. */
+  admissionLimits?: Partial<SocketAdmissionLimits>;
   /**
    * One turn at a time per conversation, shared with the scheduler so a
    * queued event can't run alongside a chat turn. Omitted in tests that
@@ -267,6 +272,56 @@ const CHAT_LIMITS = {
   SHUTDOWN_CLOSE_MS: 1000,
 } as const;
 
+/**
+ * Admission and backpressure on the socket. Each frame starts a handler,
+ * and some run for minutes (a chat turn), so without a budget one client in
+ * a loop could make the daemon hold an unbounded pile of work. And a client
+ * that stops reading would let replies queue in memory without end.
+ *
+ * Over the handler budget, a frame is answered at once with an error rather
+ * than queued, so the connection stays responsive. Outbound, a backlog over
+ * the soft limit is allowed to drain (an attachment can be ~86 MiB of base64
+ * in one frame); one that stays over it for the stall time, or passes the
+ * hard limit, means a client that isn't reading, and it's closed.
+ */
+export const SOCKET_ADMISSION_LIMITS = {
+  MAX_HANDLERS_PER_CONNECTION: 32,
+  MAX_HANDLERS_TOTAL: 256,
+  OUTBOUND_SOFT_LIMIT_BYTES: 16 * 1024 * 1024,
+  OUTBOUND_HARD_LIMIT_BYTES: 256 * 1024 * 1024,
+  OUTBOUND_STALL_MS: 30_000,
+} as const;
+
+/** Only a small frame is parsed to label a refusal; an upload line can be megabytes. */
+const REFUSAL_PARSE_MAX_CHARS = 64 * 1024;
+
+/**
+ * The `attachment_id` of a refused `attachment_fetch`, so a client with
+ * several fetches in flight can tell which one to retry (errors answering a
+ * fetch carry it, per the protocol). Undefined for anything else.
+ */
+function refusedAttachmentId(line: string): string | undefined {
+  if (line.length > REFUSAL_PARSE_MAX_CHARS) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch (err) {
+    // Not JSON: the handler would have said so; the refusal goes out unlabelled.
+    log.debug("chat socket: refused frame isn't JSON, so the refusal has no attachment_id", {
+      error: err,
+    });
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const message = parsed as { type?: unknown; attachment_id?: unknown };
+  const isFetch = message.type === "attachment_fetch" && typeof message.attachment_id === "string";
+  return isFetch ? (message.attachment_id as string) : undefined;
+}
+
+const BUSY_CONNECTION_MESSAGE =
+  "Too many requests are still running on this connection. Wait for some replies, then try again.";
+const BUSY_DAEMON_MESSAGE = "The agent is handling too many requests right now. Try again shortly.";
+
 const DREAM_OPERATOR_ONLY_MESSAGE =
   "Dreaming is operator-only: it runs memory consolidation for the whole agent. " +
   "The operator's login must be in [chat] operators, or run `sycamore memory dream`.";
@@ -340,6 +395,12 @@ export class ChatSocketServer {
   /** Set by `stop()`: lines that arrive after it are refused. */
   private isStopping = false;
   private readonly connections = new Map<Socket, ConnectionState>();
+  /** Handlers running per connection, and across the daemon (SOCKET_ADMISSION_LIMITS). */
+  private readonly handlersBySocket = new Map<Socket, number>();
+  private handlersTotal = 0;
+  /** A timer per connection whose outbound backlog is over the soft limit. */
+  private readonly stallTimers = new Map<Socket, NodeJS.Timeout>();
+  private readonly limits: SocketAdmissionLimits;
 
   constructor(socketPath: string, deps: ChatSocketDeps, socketGroup?: string) {
     this.socketPath = socketPath;
@@ -347,6 +408,7 @@ export class ChatSocketServer {
     this.deps = deps;
     this.conversationGate = deps.conversationGate ?? new ConversationGate();
     this.backgroundWork = deps.backgroundWork ?? new WorkTracker("post-turn upkeep");
+    this.limits = { ...SOCKET_ADMISSION_LIMITS, ...deps.admissionLimits };
   }
 
   /**
@@ -507,13 +569,16 @@ export class ChatSocketServer {
           this.send(socket, { type: "error", message: "The agent is shutting down." });
           continue;
         }
+        if (!this.admitHandler(socket, line)) continue;
         void this.runningHandlers.track(
-          this.handleMessage(socket, line).catch((err: unknown) => {
-            // The handlers catch their own failures; anything reaching here
-            // is a bug. Contain it to this message so the daemon survives.
-            log.error("chat socket: message handler failed", err);
-            this.send(socket, { type: "error", message: "Internal error handling that message" });
-          }),
+          this.handleMessage(socket, line)
+            .catch((err: unknown) => {
+              // The handlers catch their own failures; anything reaching here
+              // is a bug. Contain it to this message so the daemon survives.
+              log.error("chat socket: message handler failed", err);
+              this.send(socket, { type: "error", message: "Internal error handling that message" });
+            })
+            .finally(() => this.releaseHandler(socket)),
         );
       }
 
@@ -530,10 +595,84 @@ export class ChatSocketServer {
       log.debug("chat socket: client disconnected");
     });
 
+    socket.on("close", () => {
+      this.clearStallTimer(socket);
+    });
+
     socket.on("error", (err) => {
       this.connections.delete(socket);
       log.debug("chat socket: client error", { error: err.message });
     });
+  }
+
+  /**
+   * Take a handler slot for a new frame, or refuse the frame with an error
+   * when this connection or the daemon is at its budget.
+   */
+  private admitHandler(socket: Socket, line: string): boolean {
+    const running = this.handlersBySocket.get(socket) ?? 0;
+    const isConnectionBusy = running >= this.limits.MAX_HANDLERS_PER_CONNECTION;
+    const isDaemonBusy = this.handlersTotal >= this.limits.MAX_HANDLERS_TOTAL;
+    if (isConnectionBusy || isDaemonBusy) {
+      log.warn("chat socket: refused a message, too many handlers running", {
+        onConnection: running,
+        total: this.handlersTotal,
+      });
+      const attachmentId = refusedAttachmentId(line);
+      this.send(socket, {
+        type: "error",
+        message: isConnectionBusy ? BUSY_CONNECTION_MESSAGE : BUSY_DAEMON_MESSAGE,
+        ...(attachmentId !== undefined && { attachment_id: attachmentId }),
+      });
+      return false;
+    }
+    this.handlersBySocket.set(socket, running + 1);
+    this.handlersTotal += 1;
+    return true;
+  }
+
+  private releaseHandler(socket: Socket): void {
+    const running = this.handlersBySocket.get(socket) ?? 0;
+    if (running <= 1) {
+      this.handlersBySocket.delete(socket);
+    } else {
+      this.handlersBySocket.set(socket, running - 1);
+    }
+    this.handlersTotal = Math.max(0, this.handlersTotal - 1);
+  }
+
+  /**
+   * After a write, watch a backlog over the soft limit: if it hasn't drained
+   * by the stall time, the client isn't reading and is closed.
+   */
+  private watchOutboundBacklog(socket: Socket): void {
+    const isOverSoftLimit = socket.writableLength > this.limits.OUTBOUND_SOFT_LIMIT_BYTES;
+    if (!isOverSoftLimit || this.stallTimers.has(socket)) return;
+
+    const timer = setTimeout(() => {
+      this.stallTimers.delete(socket);
+      const isStillOver = socket.writableLength > this.limits.OUTBOUND_SOFT_LIMIT_BYTES;
+      if (isStillOver) this.closeSlowClient(socket, "it stopped reading");
+    }, this.limits.OUTBOUND_STALL_MS);
+    timer.unref();
+    this.stallTimers.set(socket, timer);
+    socket.once("drain", () => this.clearStallTimer(socket));
+  }
+
+  private clearStallTimer(socket: Socket): void {
+    const timer = this.stallTimers.get(socket);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    this.stallTimers.delete(socket);
+  }
+
+  private closeSlowClient(socket: Socket, reason: string): void {
+    log.warn(`chat socket: closing a client because ${reason}`, {
+      backlogBytes: socket.writableLength,
+    });
+    this.clearStallTimer(socket);
+    this.connections.delete(socket);
+    socket.destroy();
   }
 
   /**
@@ -2208,7 +2347,13 @@ export class ChatSocketServer {
 
   private send(socket: Socket, msg: ServerMessage): void {
     if (!socket.writable) return;
+    const isOverHardLimit = socket.writableLength > this.limits.OUTBOUND_HARD_LIMIT_BYTES;
+    if (isOverHardLimit) {
+      this.closeSlowClient(socket, "its unread replies passed the hard limit");
+      return;
+    }
     socket.write(JSON.stringify(msg) + "\n");
+    this.watchOutboundBacklog(socket);
   }
 }
 

@@ -136,6 +136,11 @@ There is **no per-request correlation ID** in the protocol. Replies are correlat
 
 **Recommended client model:** serialise requests within a single connection. Send the next request only after the previous reply has arrived (or its timeout has elapsed). If a client genuinely needs interleaving (e.g. _"poll `/info` while a long `chat` completes"_), buffer everything that isn't the expected reply and dispatch each by `type`. The daemon will not reorder its own writes; messages emitted earlier are written to the socket first.
 
+The daemon bounds how much work it holds:
+
+- **Requests in flight.** At most 32 messages can be running on one connection, and 256 across the daemon. A message over either budget isn't queued: the daemon answers it at once with `{type: "error"}` ("Too many requests are still running on this connection…" or "The agent is handling too many requests right now…"), and the client can send it again once some replies have arrived. A refused `attachment_fetch` carries its `attachment_id`, like any other error answering a fetch. Serialised clients never get near this.
+- **Replies the client doesn't read.** A connection whose unread replies stay above 16 MiB for 30 seconds is closed, and so is one whose unread replies pass 256 MiB. A single large reply (an `attachment_data` near its size ceiling, say) is fine as long as the client keeps reading. Read the socket continuously, even while the user isn't looking.
+
 Side-channel messages can also arrive unsolicited:
 
 - `conversation_renamed` with `source: "auto"`: fires after a chat turn when the auto-titler decides the conversation has earned a title. It arrives after that turn's `response`.

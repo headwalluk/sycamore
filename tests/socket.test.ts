@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { randomBytes } from "node:crypto";
 import { createConnection, type Socket } from "node:net";
 import { existsSync, statSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -617,6 +618,139 @@ describe("ChatSocketServer", () => {
 
     expect(pong.type).toBe("pong");
     socket.end();
+  });
+
+  // ── Admission and backpressure (SEC-03) ─────────────────────────
+
+  /** A provider whose replies wait until the test lets them go. */
+  function blockingProvider(): { release: () => void; started: () => number } {
+    let releaseAll: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseAll = resolve;
+    });
+    let startedCount = 0;
+    class BlockingProvider extends StubProvider {
+      override async send(request: CanonicalRequest): Promise<CanonicalResponse> {
+        startedCount++;
+        await gate;
+        return super.send(request);
+      }
+    }
+    clearProviders();
+    registerProvider(new BlockingProvider());
+    return { release: () => releaseAll(), started: () => startedCount };
+  }
+
+  async function waitUntil(condition: () => boolean, timeoutMs = 3000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!condition()) {
+      if (Date.now() > deadline) throw new Error("timed out waiting");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  it("answers a frame over the connection's handler budget with an error, then serves it once a slot frees", async () => {
+    const provider = blockingProvider();
+    const contactId = await seedSelfContact();
+    const first = await insertConversation(db, principalId, { contact_id: contactId });
+    const second = await insertConversation(db, principalId, { contact_id: contactId });
+    server = new ChatSocketServer(
+      socketPath,
+      makeDeps({ admissionLimits: { MAX_HANDLERS_PER_CONNECTION: 2 } }),
+    );
+    await server.start();
+    const { socket, messages } = await connectAndRead(socketPath);
+    await new Promise((r) => setTimeout(r, 50));
+
+    for (const conversationId of [first, second]) {
+      socket.write(
+        JSON.stringify({ type: "chat", message: "hi", conversation_id: conversationId }) + "\n",
+      );
+    }
+    await waitUntil(() => provider.started() === 2);
+
+    const refusal = await sendAndWaitForResponse(socket, { type: "ping" }, messages, "error");
+    expect(refusal.type === "error" && refusal.message).toMatch(
+      /Too many requests are still running/,
+    );
+    // A refused fetch says which attachment, so a client with several in flight can retry it.
+    const fetchRefusal = await sendAndWaitForResponse(
+      socket,
+      { type: "attachment_fetch", attachment_id: "att-robin-1" },
+      messages,
+      "error",
+    );
+    expect(fetchRefusal.type === "error" && fetchRefusal.attachment_id).toBe("att-robin-1");
+
+    provider.release();
+    await waitUntil(() => messages.filter((m) => m.type === "response").length === 2);
+    const pong = await sendAndWaitForResponse(socket, { type: "ping" }, messages, "pong");
+    expect(pong.type).toBe("pong");
+    socket.end();
+  });
+
+  it("answers a frame over the daemon-wide budget with an error, whichever connection sent it", async () => {
+    const provider = blockingProvider();
+    const contactId = await seedSelfContact();
+    const conversationId = await insertConversation(db, principalId, { contact_id: contactId });
+    server = new ChatSocketServer(
+      socketPath,
+      makeDeps({ admissionLimits: { MAX_HANDLERS_TOTAL: 1 } }),
+    );
+    await server.start();
+    const busy = await connectAndRead(socketPath);
+    const other = await connectAndRead(socketPath);
+    await new Promise((r) => setTimeout(r, 50));
+
+    busy.socket.write(
+      JSON.stringify({ type: "chat", message: "hi", conversation_id: conversationId }) + "\n",
+    );
+    await waitUntil(() => provider.started() === 1);
+
+    const refusal = await sendAndWaitForResponse(
+      other.socket,
+      { type: "ping" },
+      other.messages,
+      "error",
+    );
+    expect(refusal.type === "error" && refusal.message).toMatch(/handling too many requests/);
+
+    provider.release();
+    await waitUntil(() => busy.messages.some((m) => m.type === "response"));
+    busy.socket.end();
+    other.socket.end();
+  });
+
+  it("closes a client that stops reading once its backlog has stalled", async () => {
+    const imageBytes = randomBytes(2 * 1024 * 1024);
+    const agentProfile = buildAgentProfile(
+      "testagent",
+      { displayName: "Test Agent", tagline: undefined, accentColor: "#123ABC" },
+      { bytes: imageBytes, sha256: "cd".repeat(32), mime: "image/png", width: 128, height: 128 },
+    );
+    server = new ChatSocketServer(
+      socketPath,
+      makeDeps({
+        agentProfile,
+        admissionLimits: { OUTBOUND_SOFT_LIMIT_BYTES: 1024, OUTBOUND_STALL_MS: 100 },
+      }),
+    );
+    await server.start();
+    const { socket, messages } = await connectAndRead(socketPath);
+    await new Promise((r) => setTimeout(r, 50));
+    const closed = new Promise<void>((resolve) => socket.on("close", () => resolve()));
+    socket.on("error", () => undefined); // a reset is expected
+
+    socket.pause();
+    for (let request = 0; request < 20; request++) {
+      socket.write(JSON.stringify({ type: "avatar" }) + "\n");
+    }
+    await new Promise((r) => setTimeout(r, 500));
+    socket.resume();
+
+    await closed;
+    const avatarReplies = messages.filter((m) => m.type === "avatar_image").length;
+    expect(avatarReplies).toBeLessThan(20);
   });
 
   it("answers malformed JSON shapes with an error and keeps serving the connection", async () => {
