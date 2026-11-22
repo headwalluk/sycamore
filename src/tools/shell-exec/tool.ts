@@ -92,6 +92,25 @@ export interface ShellExecToolOptions {
 }
 
 const DEFAULT_TIMEOUT_SECONDS = 30;
+
+/**
+ * The model's `timeout_seconds`, when it's usable. NaN, zero or a negative
+ * number would kill the command the moment it started, so those fall back to
+ * the default, with a warning. There's no upper limit: long helper runs are
+ * legitimate, and the OS is the boundary for what a command may do.
+ */
+function timeoutSecondsFor(requested: number | undefined): number {
+  if (requested === undefined) return DEFAULT_TIMEOUT_SECONDS;
+  const isUsable = typeof requested === "number" && Number.isFinite(requested) && requested > 0;
+  if (!isUsable) {
+    log.warn("shell_exec: ignoring an unusable timeout_seconds, using the default", {
+      requested,
+      default: DEFAULT_TIMEOUT_SECONDS,
+    });
+    return DEFAULT_TIMEOUT_SECONDS;
+  }
+  return requested;
+}
 const MS_PER_SECOND = 1000;
 /** After a timeout, how long the command's processes get to exit on SIGTERM before SIGKILL. */
 const KILL_GRACE_MS = 2000;
@@ -314,7 +333,7 @@ export function createShellExecTool(
     },
 
     async handler(input: ShellExecInput): Promise<ToolResult<ShellExecOutput>> {
-      const timeout = (input.timeout_seconds ?? DEFAULT_TIMEOUT_SECONDS) * MS_PER_SECOND;
+      const timeout = timeoutSecondsFor(input.timeout_seconds) * MS_PER_SECOND;
 
       // Resolve helper cwd, if requested. Failures here surface as a
       // clear tool error — don't run the command if the helper slug

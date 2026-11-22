@@ -79,12 +79,12 @@ export function parseWebSearchConfig(raw: unknown): ParsedWebSearchConfig {
     );
   }
 
-  const defaultMaxResults = requireNumber(
+  const defaultMaxResults = requireInteger(
     section,
     "default_max_results",
     WEB_SEARCH_DEFAULTS.defaultMaxResults,
   );
-  const hardMaxResults = requireNumber(
+  const hardMaxResults = requireInteger(
     section,
     "hard_max_results",
     WEB_SEARCH_DEFAULTS.hardMaxResults,
@@ -94,17 +94,17 @@ export function parseWebSearchConfig(raw: unknown): ParsedWebSearchConfig {
     "timeout_seconds",
     WEB_SEARCH_DEFAULTS.timeoutSeconds,
   );
-  const minIntervalMs = requireNumber(
+  const minIntervalMs = requireInteger(
     section,
     "min_interval_ms",
     WEB_SEARCH_DEFAULTS.minIntervalMs,
   );
-  const rateLimitRetries = requireNumber(
+  const rateLimitRetries = requireInteger(
     section,
     "rate_limit_retries",
     WEB_SEARCH_DEFAULTS.rateLimitRetries,
   );
-  const rateLimitBackoffMs = requireNumber(
+  const rateLimitBackoffMs = requireInteger(
     section,
     "rate_limit_backoff_ms",
     WEB_SEARCH_DEFAULTS.rateLimitBackoffMs,
@@ -178,6 +178,15 @@ function requireString(obj: Record<string, unknown>, key: string, fallback: stri
     throw new Error(
       `[tools.web_search] "${key}" must be a string, got ${typeof value} (${JSON.stringify(value)})`,
     );
+  }
+  return value;
+}
+
+/** A whole-number setting (a count, bytes, milliseconds): `requireNumber`, and an integer. */
+function requireInteger(obj: Record<string, unknown>, key: string, fallback: number): number {
+  const value = requireNumber(obj, key, fallback);
+  if (!Number.isInteger(value)) {
+    throw new Error(`[tools.web_search] "${key}" must be a whole number, got ${value}`);
   }
   return value;
 }

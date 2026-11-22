@@ -54,6 +54,17 @@ describe("parseWebFetchConfig", () => {
     expect(() => parseWebFetchConfig({ respect_robots_txt: "yes" })).toThrow(/must be a boolean/);
   });
 
+  it("rejects a fractional byte count or redirect cap", () => {
+    expect(() => parseWebFetchConfig({ max_response_bytes: 2.5 })).toThrow(
+      /"max_response_bytes" must be a whole number/,
+    );
+    expect(() => parseWebFetchConfig({ max_redirects: 1.5 })).toThrow(
+      /"max_redirects" must be a whole number/,
+    );
+    // A timeout can be fractional.
+    expect(parseWebFetchConfig({ timeout_seconds: 2.5 }).tool.timeoutSeconds).toBe(2.5);
+  });
+
   it("rejects nonsensical numeric values", () => {
     expect(() => parseWebFetchConfig({ max_response_bytes: 0 })).toThrow(/max_response_bytes/);
     expect(() => parseWebFetchConfig({ max_redirects: -1 })).toThrow(/max_redirects/);

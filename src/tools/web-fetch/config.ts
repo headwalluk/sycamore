@@ -54,12 +54,12 @@ export function parseWebFetchConfig(raw: unknown): ParsedWebFetchConfig {
   const section = (raw ?? {}) as Record<string, unknown>;
 
   const backend = requireString(section, "backend", DEFAULT_WEB_FETCH_BACKEND);
-  const maxResponseBytes = requireNumber(
+  const maxResponseBytes = requireInteger(
     section,
     "max_response_bytes",
     WEB_FETCH_DEFAULTS.maxResponseBytes,
   );
-  const maxRedirects = requireNumber(section, "max_redirects", WEB_FETCH_DEFAULTS.maxRedirects);
+  const maxRedirects = requireInteger(section, "max_redirects", WEB_FETCH_DEFAULTS.maxRedirects);
   const timeoutSeconds = requireNumber(
     section,
     "timeout_seconds",
@@ -105,6 +105,15 @@ function requireString(obj: Record<string, unknown>, key: string, fallback: stri
     throw new Error(
       `[tools.web_fetch] "${key}" must be a string, got ${typeof value} (${JSON.stringify(value)})`,
     );
+  }
+  return value;
+}
+
+/** A whole-number setting (a count, bytes, milliseconds): `requireNumber`, and an integer. */
+function requireInteger(obj: Record<string, unknown>, key: string, fallback: number): number {
+  const value = requireNumber(obj, key, fallback);
+  if (!Number.isInteger(value)) {
+    throw new Error(`[tools.web_fetch] "${key}" must be a whole number, got ${value}`);
   }
   return value;
 }

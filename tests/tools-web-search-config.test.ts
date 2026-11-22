@@ -103,6 +103,18 @@ describe("parseWebSearchConfig", () => {
     );
   });
 
+  it.each([
+    "default_max_results",
+    "hard_max_results",
+    "min_interval_ms",
+    "rate_limit_retries",
+    "rate_limit_backoff_ms",
+  ])("rejects a fractional %s", (key) => {
+    expect(() => parseWebSearchConfig({ backend: "brave", [key]: 2.5 })).toThrow(
+      new RegExp(`"${key}" must be a whole number`),
+    );
+  });
+
   it("rejects nonsensical numeric values", () => {
     expect(() => parseWebSearchConfig({ backend: "brave", default_max_results: 0 })).toThrow(
       /default_max_results/,

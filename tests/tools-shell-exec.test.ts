@@ -52,6 +52,18 @@ describe("shell_exec tool", () => {
     expect(result.content.exit_code).toBe(0);
   });
 
+  it.each([Number.NaN, 0, -5])(
+    "runs the command with the default timeout when timeout_seconds is %s",
+    async (timeoutSeconds) => {
+      const result = await shellExecTool.handler(
+        { command: "sleep 0.2; echo finished", timeout_seconds: timeoutSeconds },
+        ctx,
+      );
+      expect(result.success).toBe(true);
+      expect(result.content.stdout.trim()).toBe("finished");
+    },
+  );
+
   it("captures stderr from a command that writes to stderr", async () => {
     const result = await shellExecTool.handler({ command: 'echo "oops" >&2' }, ctx);
     expect(result.success).toBe(true);
