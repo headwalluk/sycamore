@@ -34,6 +34,11 @@ function lineStartingWith(text: string, prefix: string): string | undefined {
   return text.split("\n").find((line) => line.startsWith(prefix));
 }
 
+/** The unit's PATH line, quoted or not. */
+function pathLine(text: string): string | undefined {
+  return text.split("\n").find((line) => /^Environment="?PATH=/.test(line));
+}
+
 /** The common install: npm user prefix, NodeSource node in /usr/bin. */
 const USER_PREFIX_ENV: UnitEnvironment = {
   home: "/home/zee",
@@ -112,6 +117,97 @@ describe("renderUnit", () => {
       const pathLine = lineStartingWith(renderUnit(shipped(unit), NVM_ENV), "Environment=PATH=");
       expect(pathLine).toContain("%h/.nvm/versions/node/v24.22.3/bin");
     }
+  });
+
+  it("quotes a program path with a space, and doubles a literal percent sign", () => {
+    const env: UnitEnvironment = {
+      home: "/home/sam",
+      binDir: "/opt/Sycamore 100%/bin",
+      nodeDir: "/usr/bin",
+    };
+
+    const daemon = renderUnit(shipped("sycamore.service"), env);
+    const dream = renderUnit(shipped("sycamore-dream.service"), env);
+
+    expect(lineStartingWith(daemon, "ExecStart=")).toBe(
+      'ExecStart="/opt/Sycamore 100%%/bin/sycamore-daemon"',
+    );
+    // Only the program is quoted; the arguments stay separate words.
+    expect(lineStartingWith(dream, "ExecStart=")).toBe(
+      'ExecStart="/opt/Sycamore 100%%/bin/sycamore" memory dream',
+    );
+    expect(pathLine(daemon)).toBe(`Environment="PATH=${SHIPPED_PATH}:/opt/Sycamore 100%%/bin"`);
+  });
+
+  it("keeps %h for a home directory path with a space in it", () => {
+    const env: UnitEnvironment = {
+      home: "/home/sam",
+      binDir: "/home/sam/my tools/bin",
+      nodeDir: "/usr/bin",
+    };
+
+    const daemon = renderUnit(shipped("sycamore.service"), env);
+
+    expect(lineStartingWith(daemon, "ExecStart=")).toBe(
+      'ExecStart="%h/my tools/bin/sycamore-daemon"',
+    );
+  });
+
+  it("writes a dollar sign in the program path as it is", () => {
+    // systemd expands $NAME in arguments, not in the executable's own path.
+    const env: UnitEnvironment = {
+      home: "/home/sam",
+      binDir: "/opt/$app/bin",
+      nodeDir: "/usr/bin",
+    };
+
+    const daemon = renderUnit(shipped("sycamore.service"), env);
+
+    expect(lineStartingWith(daemon, "ExecStart=")).toBe("ExecStart=/opt/$app/bin/sycamore-daemon");
+  });
+
+  it("escapes a quote and a backslash in a node directory on the PATH", () => {
+    const env: UnitEnvironment = {
+      home: "/home/sam",
+      binDir: "/usr/local/bin",
+      nodeDir: '/opt/node "lts"\\24/bin',
+    };
+
+    const daemon = renderUnit(shipped("sycamore.service"), env);
+
+    expect(pathLine(daemon)).toBe(
+      // /usr/local/bin is already on the shipped PATH, so only node's directory is added.
+      `Environment="PATH=${SHIPPED_PATH}:/opt/node \\"lts\\"\\\\24/bin"`,
+    );
+  });
+
+  it.each([
+    ['/opt/sam "x"/bin', "a quote"],
+    ["/opt/sam's/bin", "a single quote"],
+    ["/opt/back\\slash/bin", "a backslash"],
+    ["/opt/tab\there/bin", "a tab"],
+  ])("refuses a bin directory systemd won't run programs from (%s, %s)", (binDir) => {
+    const env: UnitEnvironment = { home: "/home/sam", binDir, nodeDir: "/usr/bin" };
+
+    expect(() => renderUnit(shipped("sycamore.service"), env)).toThrow(
+      /systemd won't run a program/,
+    );
+  });
+
+  it("refuses a directory with a line break or a colon, which no unit can hold", () => {
+    const withLineBreak: UnitEnvironment = {
+      home: "/home/sam",
+      binDir: "/usr/local/bin",
+      nodeDir: "/opt/a\nb",
+    };
+    const withColon: UnitEnvironment = {
+      home: "/home/sam",
+      binDir: "/usr/local/bin",
+      nodeDir: "/opt/a:b",
+    };
+
+    expect(() => renderUnit(shipped("sycamore.service"), withLineBreak)).toThrow(/line break/);
+    expect(() => renderUnit(shipped("sycamore.service"), withColon)).toThrow(/contains ":"/);
   });
 
   it("leaves the timers exactly as shipped", () => {

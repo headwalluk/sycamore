@@ -394,6 +394,24 @@ install_tui() {
   fi
 }
 
+# A TOML basic string, quotes included: backslashes and double quotes
+# escaped. Call require_toml_safe on the value first; a control character
+# can't be written, and failing inside $(...) would only end the subshell.
+toml_string() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '"%s"' "${value}"
+}
+
+require_toml_safe() {
+  local value="$1"
+  local what="$2"
+  if [[ "${value}" =~ [[:cntrl:]] ]]; then
+    fail "${what} contains a line break or other control character, so it can't go in the client's TOML"
+  fi
+}
+
 # Add [instance.<agent>] to the client's config, creating the file if needed.
 configure_client() {
   local agent="$1"
@@ -401,6 +419,8 @@ configure_client() {
   local login="$3"
   local identity="$4"
   local client_config="$5"
+  require_toml_safe "${identity}" "the SSH identity path"
+  require_toml_safe "${login}" "your login"
   if [[ -f "${client_config}" ]] && grep -q "^\[instance\.${agent}\]" "${client_config}"; then
     note "${client_config} already has [instance.${agent}]; left it alone"
     return 0
@@ -413,10 +433,10 @@ configure_client() {
     printf '\n# Added by sycamore-podman create\n[instance.%s]\n' "${agent}"
     printf 'host     = "%s"\n' "${LOOPBACK}"
     printf 'port     = %s\n' "${port}"
-    printf 'user     = "%s"\n' "${login}"
+    printf 'user     = %s\n' "$(toml_string "${login}")"
     printf 'socket   = "/var/sycamore/%s.sock"\n' "${agent}"
     if [[ -n "${identity}" ]]; then
-      printf 'identity = "%s"\n' "${identity}"
+      printf 'identity = %s\n' "$(toml_string "${identity}")"
     fi
     printf 'team     = "podman"\n'
   } >>"${client_config}"

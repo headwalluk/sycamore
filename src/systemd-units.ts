@@ -18,6 +18,16 @@
  *
  * Everything else, timers included, is written as shipped.
  *
+ * Paths are written in unit syntax: a literal `%` doubled (it would be a
+ * specifier), and a value with whitespace, a quote or a backslash
+ * double-quoted with C escapes, which is how systemd unquotes it. Typical
+ * paths need none of this, so they render exactly as before. Checked with
+ * `systemd-analyze verify`: spaces, `%`, `$`, `;`, `&`, `#`, `*`, brackets
+ * and non-ASCII letters all work in the program path, but systemd refuses
+ * to run a program whose path holds a quote, a backslash or a control
+ * character, however it's quoted, so init refuses those bin directories
+ * rather than write a unit that can't start. A PATH entry can't hold `:`.
+ *
  * An installed unit is never overwritten silently. When it differs from what
  * init would write, init reports it, and `sycamore init --rewrite-units`
  * replaces it after keeping a dated copy. Operator customisation belongs in
@@ -47,6 +57,13 @@ const HOME_SPECIFIER = "%h";
 const EXEC_START_PREFIX = `ExecStart=${SHIPPED_BIN_DIR}/`;
 const PATH_LINE_PREFIX = "Environment=PATH=";
 const PATH_SEPARATOR = ":";
+
+/** A value systemd would split or unescape unless it's double-quoted. */
+const NEEDS_QUOTING = /[\s"'\\]/;
+/** Characters no unit line can carry. */
+const LINE_BREAK = /[\r\n\0]/;
+/** Characters systemd refuses in an executable's path ("contains special characters"). */
+const EXEC_PATH_REFUSED = /["'\\\p{Cc}]/u;
 
 /** The commands a bin directory must hold to count as Sycamore's. */
 const SYCAMORE_COMMANDS = ["sycamore", "sycamore-daemon"] as const;
@@ -81,18 +98,57 @@ export function resolveBinDir(invokedPath: string | undefined, packageRoot: stri
   return hasBothCommands ? invokedDir : packageBinDir;
 }
 
-/** Write a path the way a unit should: `%h/…` when it's under the home directory. */
+/** A literal piece of a unit value: `%` doubled, so it isn't read as a specifier. */
+function escapeSpecifiers(text: string): string {
+  return text.replaceAll("%", "%%");
+}
+
+/** Double-quote a unit value, escaping what systemd's C unescaping would consume. */
+function quoteUnitValue(value: string): string {
+  const escaped = value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  return `"${escaped}"`;
+}
+
+/** Quote a unit value only when it needs it, so ordinary paths render unchanged. */
+function unitValue(value: string): string {
+  return NEEDS_QUOTING.test(value) ? quoteUnitValue(value) : value;
+}
+
+function assertWritable(path: string, what: string): void {
+  if (LINE_BREAK.test(path)) {
+    throw new Error(
+      `can't write a systemd unit for ${what} ${JSON.stringify(path)}: it contains a line break`,
+    );
+  }
+}
+
+/**
+ * Write a path the way a unit should: `%h/…` when it's under the home
+ * directory, with any literal `%` doubled. Quoting is left to the caller,
+ * which knows whether the path stands alone or inside a larger value.
+ */
 export function toUnitPath(path: string, home: string): string {
+  assertWritable(path, "the path");
   if (path === home) return HOME_SPECIFIER;
   const homePrefix = `${home}/`;
   if (path.startsWith(homePrefix)) {
-    return `${HOME_SPECIFIER}/${path.slice(homePrefix.length)}`;
+    return `${HOME_SPECIFIER}/${escapeSpecifiers(path.slice(homePrefix.length))}`;
   }
-  return path;
+  return escapeSpecifiers(path);
 }
 
 /** The shipped `PATH`, plus the bin and node directories if it leaves them out. */
 export function renderPathValue(shippedPath: string, env: UnitEnvironment): string {
+  for (const [dir, what] of [
+    [env.binDir, "the bin directory"],
+    [env.nodeDir, "node's directory"],
+  ] as const) {
+    if (dir.includes(PATH_SEPARATOR)) {
+      throw new Error(
+        `can't put ${what} ${JSON.stringify(dir)} on a unit's PATH: it contains "${PATH_SEPARATOR}"`,
+      );
+    }
+  }
   const entries = shippedPath.split(PATH_SEPARATOR).filter((entry) => entry.length > 0);
   const required = [toUnitPath(env.binDir, env.home), toUnitPath(env.nodeDir, env.home)];
   for (const entry of required) {
@@ -103,15 +159,27 @@ export function renderPathValue(shippedPath: string, env: UnitEnvironment): stri
 
 /** Render one shipped unit for the running install. */
 export function renderUnit(template: string, env: UnitEnvironment): string {
+  if (EXEC_PATH_REFUSED.test(env.binDir)) {
+    throw new Error(
+      `systemd won't run a program from ${JSON.stringify(env.binDir)}: its path holds a quote, ` +
+        "a backslash or a control character. Install Sycamore somewhere without them.",
+    );
+  }
   const unitBinDir = toUnitPath(env.binDir, env.home);
   const lines = template.split("\n").map((line) => {
     if (line.startsWith(EXEC_START_PREFIX)) {
+      // The shipped line is `<command>[ <args>]`; only the program path is ours.
       const command = line.slice(EXEC_START_PREFIX.length);
-      return `ExecStart=${unitBinDir}/${command}`;
+      const argsStart = command.indexOf(" ");
+      const program = argsStart === -1 ? command : command.slice(0, argsStart);
+      const args = argsStart === -1 ? "" : command.slice(argsStart);
+      const programPath = `${unitBinDir}/${program}`;
+      return `ExecStart=${unitValue(programPath)}${args}`;
     }
     if (line.startsWith(PATH_LINE_PREFIX)) {
       const shippedPath = line.slice(PATH_LINE_PREFIX.length);
-      return `${PATH_LINE_PREFIX}${renderPathValue(shippedPath, env)}`;
+      const assignment = `PATH=${renderPathValue(shippedPath, env)}`;
+      return `Environment=${unitValue(assignment)}`;
     }
     return line;
   });
