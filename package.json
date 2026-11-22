@@ -1,0 +1,93 @@
+{
+  "name": "@headwall/sycamore",
+  "version": "1.0.0",
+  "description": "Self-hosted, always-on AI agent",
+  "author": "Paul Faulkner <paul@headwall-hosting.com>",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://sycamore-ai.net",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/headwalluk/sycamore.git"
+  },
+  "bugs": {
+    "url": "https://github.com/headwalluk/sycamore/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "dist/app.js",
+  "bin": {
+    "sycamore": "./bin/sycamore",
+    "sycamore-daemon": "./bin/sycamore-daemon"
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "templates/",
+    "assets/",
+    "systemd/",
+    "scripts/",
+    "docs/"
+  ],
+  "engines": {
+    "node": ">=24.21.0"
+  },
+  "scripts": {
+    "cli": "tsx src/cli/index.ts",
+    "dev": "NODE_ENV=development tsx watch src/app.ts",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/copy-build-assets.mjs",
+    "start": "node dist/app.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepack": "node scripts/check-clean-tree.mjs && npm run build",
+    "prepublishOnly": "npm run build",
+    "migrate:make": "knex --knexfile knexfile.ts migrate:make",
+    "migrate:latest": "knex --knexfile knexfile.ts migrate:latest",
+    "migrate:rollback": "knex --knexfile knexfile.ts migrate:rollback"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.133.0",
+    "@mozilla/readability": "^0.6.0",
+    "better-sqlite3": "^13.0.3",
+    "commander": "^15.0.0",
+    "cron-parser": "^5.5.0",
+    "fastify": "^5.0.0",
+    "fflate": "^0.8.3",
+    "js-yaml": "^5.4.3",
+    "knex": "^3.1.0",
+    "linkedom": "^0.18.12",
+    "mqtt": "^5.15.1",
+    "peercred": "^1.1.2",
+    "robots-parser": "^3.0.1",
+    "smol-toml": "^1.6.1",
+    "turndown": "^7.2.4"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.2",
+    "@types/turndown": "^5.0.6",
+    "aedes": "^0.51.3",
+    "eslint": "^10.12.0",
+    "globals": "^17.5.0",
+    "prettier": "^3.3.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^5.0.3"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.0.3": true,
+    "peercred@1.1.2": true,
+    "esbuild@0.28.2": true
+  }
+}

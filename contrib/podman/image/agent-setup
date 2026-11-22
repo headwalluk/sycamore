@@ -1,0 +1,127 @@
+#!/bin/bash
+#
+# Sycamore agent setup. Runs once, as the agent's user, through
+# `podman exec` (sycamore-podman create does this). The same steps an
+# operator types on a bare-metal install (docs/installation.md), scripted.
+#
+#   agent-setup --person-login paul --person-name "Paul" [--display-name Fern]
+#
+# Provider keys arrive on stdin, one per line, as "<provider> <key>", e.g.
+#   anthropic sk-ant-...
+# so they never appear in an argument, the environment or a log. Each goes
+# to `sycamore provider set-key`.
+#
+# Refuses to run twice: once ~/.sycamore exists, the agent is set up, and
+# changing it is the operator's job (the CLI, or a chat with the agent).
+
+set -euo pipefail
+
+readonly SYCAMORE_DIR="${HOME}/.sycamore"
+readonly TOML="${SYCAMORE_DIR}/sycamore.toml"
+readonly SOUL="${SYCAMORE_DIR}/SOUL.md"
+readonly SOUL_NAME_LINE='Your name is \*\*Sycamore\*\* (the operator may rename you here)\.'
+
+say() {
+  echo "agent-setup: $*"
+}
+
+fail() {
+  echo "agent-setup: $*" >&2
+  exit 1
+}
+
+person_login=""
+person_name=""
+display_name=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --person-login)
+      person_login="$2"
+      shift 2
+      ;;
+    --person-name)
+      person_name="$2"
+      shift 2
+      ;;
+    --display-name)
+      display_name="$2"
+      shift 2
+      ;;
+    *) fail "unknown option: $1" ;;
+  esac
+done
+[[ -n "${person_login}" ]] || fail "--person-login is required"
+[[ -n "${person_name}" ]] || fail "--person-name is required"
+[[ -n "${display_name}" ]] || display_name="$(id -un)"
+
+if [[ -e "${SYCAMORE_DIR}" ]]; then
+  say "${SYCAMORE_DIR} already exists, so this agent is set up. Nothing to do."
+  exit 0
+fi
+
+# systemctl --user needs the user manager's runtime directory.
+XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export XDG_RUNTIME_DIR
+export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+
+say "provisioning ${SYCAMORE_DIR}"
+sycamore init --yes >/dev/null
+
+has_key=false
+while IFS=' ' read -r provider key; do
+  [[ -z "${provider}" ]] && continue
+  printf '%s\n' "${key}" | sycamore provider set-key "${provider}" >/dev/null
+  say "set the ${provider} API key"
+  has_key=true
+done
+unset key
+[[ "${has_key}" == true ]] || fail "no provider key arrived on stdin"
+
+# The agent's name, in place of the template's.
+if grep -q "${SOUL_NAME_LINE}" "${SOUL}"; then
+  sed -i "s/${SOUL_NAME_LINE}/Your name is **${display_name}**./" "${SOUL}"
+  say "named the agent ${display_name} in SOUL.md"
+fi
+
+# Settings installation.md asks for on day one, appended to the fresh TOML
+# (whose matching sections are all commented out):
+#   - the person setting this up may run operator-only chat commands (/dream);
+#   - housekeeping on, with every target that files what the dream writes
+#     (installation.md, step 10), plus the nightly backup, since the
+#     template already sets [backup] dir.
+if ! grep -q '^\[chat\]' "${TOML}" && ! grep -q '^\[housekeeping\]' "${TOML}"; then
+  {
+    printf '\n# ── Added by agent-setup ──\n\n'
+    printf '[chat]\noperators = ["%s"]\n\n' "${person_login}"
+    printf '[housekeeping]\nenabled = true\nmodel = "chat"\n'
+    printf 'targets = ["backup", "bios", "core", "long_term", "conversations", "programs", "shell_output", "captures"]\n'
+  } >>"${TOML}"
+fi
+
+say "migrating the database"
+sycamore db migrate >/dev/null
+
+say "creating ${person_name}'s principal and contact"
+# --json output can be preceded by log lines on stdout; the JSON is the
+# line that starts with "{".
+principal_json="$(sycamore principal create --name "${person_name}" --json | grep '^{' | tail -n 1)"
+contact_slug="$(printf '%s' "${principal_json}" | node -e '
+  let input = "";
+  process.stdin.on("data", (chunk) => (input += chunk));
+  process.stdin.on("end", () => process.stdout.write(JSON.parse(input).self_contact_slug ?? ""));
+')"
+[[ -n "${contact_slug}" ]] || fail "principal create didn't report a contact slug"
+sycamore contact add-id "${contact_slug}" --kind posix_login --value "${person_login}" \
+  --primary --gateway >/dev/null
+
+# The inner monologue's notes need a program to read them (init's next steps).
+say "creating the reflections program"
+sycamore program create --name reflections --daydream --conversation-mode monologue \
+  --prompt-file /usr/local/lib/node_modules/@headwall/sycamore/templates/daydreams/daydream-reflect.md \
+  >/dev/null
+
+say "starting the daemon and the memory timers"
+systemctl --user daemon-reload
+systemctl --user enable --quiet --now sycamore.service sycamore-dream.timer sycamore-housekeeping.timer
+
+say "done"

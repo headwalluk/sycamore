@@ -1,0 +1,11 @@
+# This directory holds Sycamore's variable data.
+#
+# Contents (grows over time):
+#   var/sycamore.sqlite     — SQLite database (default DB_FILE location)
+#   var/blobs/              — content-addressed blob storage (future)
+#   var/logs/               — operator-visible log files (future)
+#   var/run/                — dev-mode Unix sockets and pid files (future)
+#
+# Everything in here is runtime state. Nothing in here is tracked by git;
+# this .gitkeep exists only to ensure the directory is present in a fresh
+# clone so the app has somewhere to write before the first run.

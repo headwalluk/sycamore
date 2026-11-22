@@ -1,0 +1,55 @@
+[Unit]
+Description=Sycamore — self-hosted AI agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/sycamore-daemon
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+# systemd's default PATH leaves out ~/.local/bin, where an npm user prefix
+# puts global installs. shell_exec inherits this PATH (non-interactive bash
+# never reads ~/.bashrc), so without it helpers can't find those commands.
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:%h/.local/bin
+
+# Security hardening — the OS is the security boundary.
+#
+# Sycamore's design ethos is "the OS is the boundary; we don't reinvent
+# sandboxing." The agent runs as the operator's agent user (e.g. zee);
+# anything that user can do on the system, the agent can do (`shell_exec`
+# is opt-in but unrestricted by design — CLAUDE.md §"Security and trust
+# rules"). A bespoke systemd allowlist on top contradicts that, and a
+# narrow `ReadWritePaths=` inside the agent's own home buys no real
+# protection — just friction every time the operator gives the agent a
+# new use case (Maildir under `~/Maildir/`, source under `~/src/`, ...).
+#
+# Crucially, the filesystem-namespacing directives are also actively
+# HARMFUL here. `ProtectSystem=`, `PrivateTmp=`, and `ReadWritePaths=`
+# each force systemd to set up a mount namespace. This is an UNPRIVILEGED
+# `--user` service, and an unprivileged manager can only create a mount
+# namespace inside a new USER namespace — in which only the agent user's
+# uid is mapped and every other uid, including root (0), collapses to
+# `nobody` (65534). Root-owned files then appear `nobody`-owned INSIDE
+# the service: OpenSSH sees `/etc/ssh/ssh_config.d/*.conf` as `nobody`,
+# refuses it with "Bad owner or permissions", and the agent's
+# `git pull`/`git clone` over SSH die — while the identical command run
+# interactively as the same user works fine (no namespace, files show
+# `root:root`). This silently breaks any tool that reads a root-owned
+# `/etc` config under a strict perms check.
+#
+# So we deliberately run with NO filesystem namespacing. The agent has
+# full access to its own home and the chat-socket dir, exactly as a
+# normal login of that user would; other users' homes stay protected by
+# ordinary unix permissions. `NoNewPrivileges=true` is kept — it's a
+# prctl flag (no namespace, no remap) that still blocks setuid/setcap
+# escalation, so it's pure upside.
+#
+# If real filesystem sandboxing is ever wanted, it belongs on a SYSTEM
+# service (User=zee under /etc/systemd/system), where the namespace maps
+# root correctly and ssh keeps working — not on this user service.
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

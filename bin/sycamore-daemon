@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+
+/**
+ * Sycamore daemon entry point.
+ *
+ * In production: runs dist/app.js (compiled, no tsx needed).
+ * In development: spawns tsx to run src/app.ts directly.
+ *
+ * Detection: if dist/app.js exists, use it. Otherwise fall back to tsx.
+ * This means `./bin/sycamore-daemon` works identically from a git
+ * checkout (with or without a build) and from a global npm install
+ * (which always ships compiled dist/).
+ *
+ * The daemon takes no subcommands — it just runs. Operator-facing
+ * commands live on the `sycamore` CLI binary.
+ */
+
+import { existsSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const root = resolve(__dirname, "..");
+const compiled = resolve(root, "dist/app.js");
+
+if (existsSync(compiled)) {
+  // Production path: import the compiled JS directly.
+  await import(compiled);
+} else {
+  // Development path: spawn tsx to run TypeScript source.
+  const tsx = resolve(root, "node_modules/.bin/tsx");
+
+  if (!existsSync(tsx)) {
+    console.error(
+      "Error: Neither dist/app.js nor tsx is available.\n" +
+        "Run `npm run build` for production, or `npm install` for development.",
+    );
+    process.exit(1);
+  }
+
+  const src = resolve(root, "src/app.ts");
+  try {
+    execFileSync(tsx, [src, ...process.argv.slice(2)], { stdio: "inherit" });
+  } catch (err) {
+    process.exitCode = err && typeof err === "object" && "status" in err ? err.status : 1;
+  }
+}

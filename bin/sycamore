@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+
+/**
+ * Sycamore admin CLI entry point.
+ *
+ * In production: runs dist/cli/<module>.js (compiled, no tsx needed).
+ * In development: spawns tsx to run src/cli/<module>.ts directly.
+ *
+ * Detection: if dist/cli/<module>.js exists, use it. Otherwise fall
+ * back to tsx. This means `./bin/sycamore` works in both environments
+ * without any configuration.
+ *
+ * Subcommand dispatch: a couple of subcommands need to bypass the
+ * daemon's config pipeline entirely:
+ *
+ *   - `sycamore init` is the FIRST thing an operator runs, before
+ *     `~/.sycamore/sycamore.toml` exists. Loading the config module
+ *     up-front would crash on the very state init is meant to
+ *     produce — see `src/cli/init-entry.ts`.
+ *   - `sycamore doctor` must survive the config it diagnoses.
+ *   - `sycamore provider set-key` puts the first API key in place, before
+ *     the config is known to load.
+ *
+ * Every other subcommand falls through to the full CLI in
+ * `src/cli/index.ts`.
+ */
+
+import { existsSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const root = resolve(__dirname, "..");
+
+const SLIM_ENTRY_SUBCOMMANDS = new Map([
+  ["init", "init-entry"],
+  ["doctor", "doctor-entry"],
+  ["provider", "provider-entry"],
+]);
+const moduleName = SLIM_ENTRY_SUBCOMMANDS.get(process.argv[2] ?? "") ?? "index";
+const compiled = resolve(root, `dist/cli/${moduleName}.js`);
+const source = resolve(root, `src/cli/${moduleName}.ts`);
+
+if (existsSync(compiled)) {
+  // Production path: import the compiled JS directly.
+  await import(compiled);
+} else {
+  // Development path: spawn tsx to run TypeScript source.
+  const tsx = resolve(root, "node_modules/.bin/tsx");
+
+  if (!existsSync(tsx)) {
+    console.error(
+      `Error: Neither ${compiled} nor tsx is available.\n` +
+        "Run `npm run build` for production, or `npm install` for development.",
+    );
+    process.exit(1);
+  }
+
+  try {
+    execFileSync(tsx, [source, ...process.argv.slice(2)], { stdio: "inherit" });
+  } catch (err) {
+    // execFileSync throws on non-zero exit; the child already printed its error.
+    process.exitCode = err && typeof err === "object" && "status" in err ? err.status : 1;
+  }
+}

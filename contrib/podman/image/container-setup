@@ -1,0 +1,144 @@
+#!/bin/bash
+#
+# Sycamore container setup. Runs as root on every boot, before logind and
+# sshd (sycamore-container-setup.service).
+#
+# POSIX users live in the container's /etc/passwd, which is lost whenever
+# the container is replaced (every upgrade). Only the volumes survive. So
+# each boot this recreates, with the fixed uids it's given:
+#
+#   - the agent's user, in the `sycamore` group, with linger, so its systemd
+#     user manager (and the daemon) starts at boot;
+#   - each person's user, in the `sycamore` group, with a restricted
+#     authorized_keys (socket forwarding only, no shell);
+#   - the SSH host keys, on first boot only, on their own volume;
+#   - sshd's AllowUsers list.
+#
+# Once the agent is set up, it also refreshes the agent's systemd units
+# (`sycamore init --rewrite-units`), so a new image's units reach an
+# existing agent.
+#
+# Input, from the read-only bind mount the host provides:
+#   /etc/sycamore-podman/agent.env     AGENT_NAME, AGENT_UID, PEOPLE
+#   /etc/sycamore-podman/people/<login>.pub   that person's public keys
+#
+# PEOPLE is a space-separated list of login:uid pairs, e.g. "paul:3000".
+# Safe to run again: every step checks before it acts.
+
+set -euo pipefail
+
+readonly SETUP_DIR="/etc/sycamore-podman"
+readonly AGENT_ENV="${SETUP_DIR}/agent.env"
+readonly PEOPLE_DIR="${SETUP_DIR}/people"
+readonly HOST_KEY_DIR="/etc/ssh/host-keys"
+readonly HOST_KEY="${HOST_KEY_DIR}/ssh_host_ed25519_key"
+readonly PEOPLE_SSHD_CONF="/etc/ssh/sshd_config.d/20-sycamore-people.conf"
+readonly LINGER_DIR="/var/lib/systemd/linger"
+readonly SOCKET_GROUP="sycamore"
+readonly NAME_PATTERN='^[a-z][a-z0-9-]{0,30}$'
+# Socket forwarding only: no shell, no TTY, no remote listeners. The same
+# line the TUI uses against bare-metal agents. `port-forwarding` re-enables
+# TCP forwarding too, so sshd-sycamore.conf turns that off in the daemon.
+readonly KEY_RESTRICTIONS='restrict,port-forwarding,permitlisten="127.0.0.1:1",command="/bin/false"'
+
+say() {
+  echo "container-setup: $*"
+}
+
+fail() {
+  echo "container-setup: $*" >&2
+  exit 1
+}
+
+if [[ ! -r "${AGENT_ENV}" ]]; then
+  fail "${AGENT_ENV} is missing. The host must bind-mount the agent's setup directory at ${SETUP_DIR}."
+fi
+# shellcheck source=/dev/null
+source "${AGENT_ENV}"
+
+: "${AGENT_NAME:?AGENT_NAME is not set in ${AGENT_ENV}}"
+: "${AGENT_UID:?AGENT_UID is not set in ${AGENT_ENV}}"
+: "${PEOPLE:?PEOPLE is not set in ${AGENT_ENV}}"
+[[ "${AGENT_NAME}" =~ ${NAME_PATTERN} ]] || fail "AGENT_NAME '${AGENT_NAME}' isn't a valid login name"
+[[ "${AGENT_UID}" =~ ^[0-9]+$ ]] || fail "AGENT_UID '${AGENT_UID}' isn't a number"
+
+# ── SSH host keys: once, on the volume ─────────────────────────────────
+if [[ ! -s "${HOST_KEY}" ]]; then
+  install -d -m 0755 "${HOST_KEY_DIR}"
+  ssh-keygen -q -t ed25519 -N "" -C "${AGENT_NAME}" -f "${HOST_KEY}"
+  say "created the SSH host key"
+fi
+chmod 0600 "${HOST_KEY}"
+chmod 0644 "${HOST_KEY}.pub"
+
+# ── Users ──────────────────────────────────────────────────────────────
+ensure_user() {
+  local login="$1"
+  local uid="$2"
+  local home_dir="/home/${login}"
+
+  if ! getent group "${login}" >/dev/null; then
+    groupadd --gid "${uid}" "${login}"
+  fi
+  if ! getent passwd "${login}" >/dev/null; then
+    # -M: the home may already exist (the agent's is a volume).
+    useradd --uid "${uid}" --gid "${uid}" --groups "${SOCKET_GROUP}" \
+      --home-dir "${home_dir}" --no-create-home --shell /bin/bash "${login}"
+  fi
+  local actual_uid
+  actual_uid="$(id -u "${login}")"
+  [[ "${actual_uid}" == "${uid}" ]] || fail "${login} has uid ${actual_uid}, expected ${uid}"
+
+  install -d -m 0750 -o "${login}" -g "${login}" "${home_dir}"
+  # A fresh home (a new volume, or a person's account) gets the skeleton.
+  if [[ ! -e "${home_dir}/.profile" ]]; then
+    cp -rT /etc/skel "${home_dir}"
+    chown -R "${login}:${login}" "${home_dir}"
+  fi
+}
+
+ensure_user "${AGENT_NAME}" "${AGENT_UID}"
+install -d -m 0755 "${LINGER_DIR}"
+touch "${LINGER_DIR}/${AGENT_NAME}"
+
+allowed_logins=()
+for person in ${PEOPLE}; do
+  login="${person%%:*}"
+  uid="${person##*:}"
+  [[ "${login}" =~ ${NAME_PATTERN} ]] || fail "person '${login}' isn't a valid login name"
+  [[ "${uid}" =~ ^[0-9]+$ ]] || fail "person '${login}' has uid '${uid}', not a number"
+  [[ "${login}" != "${AGENT_NAME}" ]] || fail "a person can't share the agent's login (${login})"
+
+  ensure_user "${login}" "${uid}"
+
+  key_file="${PEOPLE_DIR}/${login}.pub"
+  [[ -r "${key_file}" ]] || fail "${key_file} is missing: ${login} needs a public key"
+  ssh_dir="/home/${login}/.ssh"
+  install -d -m 0700 -o "${login}" -g "${login}" "${ssh_dir}"
+  authorized_keys="${ssh_dir}/authorized_keys"
+  : >"${authorized_keys}"
+  while IFS= read -r key_line; do
+    [[ -z "${key_line}" || "${key_line}" == \#* ]] && continue
+    echo "${KEY_RESTRICTIONS} ${key_line}" >>"${authorized_keys}"
+  done <"${key_file}"
+  chown "${login}:${login}" "${authorized_keys}"
+  chmod 0600 "${authorized_keys}"
+  allowed_logins+=("${login}")
+done
+
+echo "AllowUsers ${allowed_logins[*]}" >"${PEOPLE_SSHD_CONF}"
+say "agent ${AGENT_NAME} (uid ${AGENT_UID}); people: ${allowed_logins[*]}"
+
+# ── Refresh the agent's units after an upgrade ─────────────────────────
+agent_home="/home/${AGENT_NAME}"
+if [[ -d "${agent_home}/.sycamore" ]]; then
+  # Not fatal: the people can still log in, and `sycamore doctor` reports
+  # a unit that's wrong. init's errors (stderr) go to the journal; its
+  # next-steps summary (stdout) is for a first install, not every boot.
+  if runuser -u "${AGENT_NAME}" -- env HOME="${agent_home}" \
+    /usr/local/bin/sycamore init --yes --rewrite-units >/dev/null; then
+    say "refreshed the agent's systemd units"
+  else
+    say "warning: couldn't refresh the agent's systemd units (see the init output above)"
+  fi
+fi

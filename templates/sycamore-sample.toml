@@ -1,0 +1,765 @@
+# Sycamore configuration.
+#
+# This is the single source of truth for operator-facing config —
+# HTTP binding, database, providers + API keys, secrets-backend
+# passphrase, tool enablement, memory tuning, gateways, and so on.
+# `process.env` is reserved for OS / Node conventions only
+# (`NODE_ENV`, `LANG`, `HOME`, `XDG_*`, …).
+#
+# This file must be mode 0600 (or read-only 0400) — Sycamore refuses
+# to start otherwise. The 0600 gate fires from `assertTomlPermissions`
+# in src/config/toml.ts at module init.
+#
+# Uncomment and edit sections as needed. All values shown are defaults.
+# The one line set on purpose is `[backup] dir`, so a new install can back
+# itself up straight away; see [backup] below.
+
+# [agent]
+# Operator's preferred locale as a BCP-47 tag. Used by web_fetch
+# (Accept-Language), web_search (region/language), user-facing date
+# formatting, and a one-line hint in the system prompt. When absent,
+# Sycamore falls back to the host OS LANG env var, then to en-GB.
+# locale = "en-GB"
+
+# [profile]
+# How the agent presents itself to chat-socket clients (the TUI,
+# sycamore-web): the name, tagline, colour and picture shown in an agent
+# switcher. Sent to EVERY principal that connects, so presentation only.
+# All keys optional. Read at startup; invalid values refuse to start.
+# display_name = "Zee"                                # at most 64 chars
+# tagline = "Headwall operations and accounts"        # at most 120 chars, one line
+# accent_color = "#2E7D32"                            # exactly #RRGGBB
+# Square PNG, JPEG or WebP (no SVG), 64-1024 px, at most 256 KB.
+# Absolute, ~/..., or relative to ~/.sycamore/.
+# avatar = "avatar.png"
+
+# Model aliases. An alias is either a bare "provider/model" string, or a
+# [aliases.<name>] table that pairs a model with per-request parameters.
+# Bare strings can't carry parameters — use the table form when you need
+# to set temperature, max_tokens, etc.
+#
+# Built-in defaults (used when you leave [aliases] unset): chat = Sonnet at
+# temperature 0.4, research = Sonnet at 0.1, code = Sonnet at 0.0 (greedy, for
+# reproducible code), fast = Haiku, and default -> chat. Uncomment and edit
+# below only to change them — a configured [aliases] block replaces the
+# built-in set entirely.
+# [aliases]
+# default = "chat"
+# fast = "anthropic/claude-haiku-5-5"
+
+# [aliases.chat]
+# model = "anthropic/claude-sonnet-4-6"
+# temperature = 0.4
+
+# [aliases.research]
+# model = "anthropic/claude-sonnet-4-6"
+# temperature = 0.1
+
+# Per-alias parameters (all optional; table form only):
+#   temperature    — sampling temperature.
+#   top_p          — nucleus sampling.
+#   max_tokens     — ceiling on tokens the model may GENERATE in one
+#                    response. When the model hits it, the response comes
+#                    back with stopReason = "max_tokens" (truncated, often
+#                    mid-tool-call). This is YOUR per-request budget, not a
+#                    provider cap. When an alias doesn't set it, Sycamore
+#                    falls back to a built-in default of 4096, for chat,
+#                    socket, HTTP and program runs alike. Raise it on aliases that
+#                    produce long output (drafting, code, fetched-content
+#                    summaries) that keep getting cut off. Stay at or below
+#                    ~16384 — Sycamore's provider calls are non-streaming,
+#                    and larger values risk SDK HTTP timeouts even though
+#                    Sonnet 4.6 (64k) and the Opus 4.x family (128k) can go
+#                    higher with streaming.
+#   stop_sequences — array of strings that halt generation.
+# [aliases.code]
+# model = "anthropic/claude-sonnet-4-6"
+# temperature = 0.0
+# max_tokens = 16384
+# top_p = 0.9                  # nucleus sampling; leave unset unless you need it
+# stop_sequences = ["</answer>"]
+
+# [tools]
+# enabled = [
+#   "shell_exec", "web_fetch",
+#   "contact_search", "contact_show", "contact_note_add",
+#   "program_list", "program_show",
+# ]
+#
+# Available tools (registered automatically; enabled by being listed
+# above):
+#   - shell_exec, file_read, file_list, file_write — host filesystem.
+#   - web_fetch, web_search                          — web access (web_search needs a backend block).
+#   - secret_get / secret_list / secret_set / secret_delete — when [secrets] is configured.
+#   - calculate, date_time, network_info, package_info, random, service_status — utilities.
+#   - directories                                    — report the resolved well-known directories
+#                                                      (home, memory, data, projects, documents, …)
+#                                                      with paths + existence; read-only.
+#   - contact_search, contact_show                   — read-only address-book lookups (no
+#                                                      identifier values surface to the LLM;
+#                                                      slugs only).
+#   - contact_note_add                               — append-only bio mutation; reads the
+#                                                      tool's safety.md before invoking.
+#   - program_list, program_show                     — read-only inventory of programs (the
+#                                                      unified successor to cron jobs + tasks);
+#                                                      safe to enable by default.
+#   - program_create, program_update, program_pause, program_resume, program_cancel — chat-side
+#                                                      program management. Default-off because
+#                                                      they mutate scheduled state; opt in once
+#                                                      you trust the agent to set up its own
+#                                                      recurring work. Program deletion stays
+#                                                      admin-CLI only (`sycamore program delete`).
+#   - <server>_<tool> (e.g. larkspur_search_companies) — discovered from remote MCP
+#                                                      servers configured under [[mcp.servers]].
+#                                                      These auto-enable when their server is
+#                                                      reachable; they do NOT need listing here.
+
+# [tools.web_fetch]
+# backend = "native-readability"   # also: future hosted backends (e.g. jina)
+# max_response_bytes = 5_242_880    # 5 MB cap
+# max_redirects = 5
+# timeout_seconds = 30
+# user_agent = "Sycamore/0.x (+https://sycamore-ai.net/)"
+# respect_robots_txt = true         # per-call override allowed; opting out is audited
+# allow_internal = false            # gate for RFC1918 / loopback fetches
+
+# [tools.shell_exec]
+# Bounded output (M47): a single command can return more than a conversation's
+# context window can afford. Every command's stdout/stderr is always saved to an
+# owner-private file under <data>/shell-output/ (re-queryable + auditable); the
+# threshold only governs the INLINE response — output larger than it is snipped
+# to a head/tail slice inline (with a pointer the agent can grep/jq), while small
+# output is shown verbatim. The buffer dir is reaped by the "shell_output"
+# housekeeping target (see below).
+# output_max_inline_tokens = 2000   # at/under this, output is shown inline verbatim
+# output_head_lines = 50            # leading lines kept inline when snipped
+# output_tail_lines = 30            # trailing lines kept inline when snipped
+
+# [tools.web_search]
+# backend = "brave"                # also: "searxng" (self-hosted)
+# default_max_results = 10
+# hard_max_results = 25
+# timeout_seconds = 15
+# min_interval_ms = 0              # min gap between searches; raise (e.g. 500) to dodge provider rate limits
+# rate_limit_retries = 1           # retries after a 429 (0 = surface the rate-limit error immediately)
+# rate_limit_backoff_ms = 1000     # wait before a retry when the 429 carried no Retry-After header
+
+# [tools.web_search.brave]
+# endpoint = "https://api.search.brave.com/res/v1/web/search"
+# api_key = "BSA-..."             # get one at https://api.search.brave.com/
+
+# [tools.web_search.searxng]
+# endpoint = "https://searx.local"  # no API key — self-hosted
+
+# [directories]
+# Where the agent keeps things. Every key is optional; ~ is expanded.
+# sycamore.toml itself always stays in ~/.sycamore, whatever sycamore says.
+# sycamore = "~/.sycamore"               # the agent's own state
+# handlers = "~/.sycamore/handlers"
+# memory = "~/.sycamore/memory"
+# data = "~/.sycamore/data"              # database, secrets, runtime files
+# addressBook = "~/.sycamore/address-book"   # camelCase: address_book is ignored
+# docs = "~/.local/share/sycamore/docs"  # the bundled Sycamore docs
+# documents = "~/Documents"
+# downloads = "~/Downloads"              # uploads from sycamore-web land here
+# pictures = "~/Pictures"
+# music = "~/Music"
+# videos = "~/Videos"
+# helpers = ~/helpers      # operator-written executables invoked via shell_exec
+# Root directory under which program / project workspaces are created.
+# The agent runs as its own POSIX user, so this is simply its projects
+# directory — the centre of gravity for its work; programs run prompts
+# against state that lives here and helpers act on it. Tilde is expanded.
+# (Superseded `[tasks].workspace_root`, still accepted as a deprecated
+# alias with a startup warning for one migration window.)
+# projects = "~/Projects/"
+
+# [scheduler]
+# max_concurrent_runs = 4
+# fallback_tick_seconds = 60
+# candidate_budget_per_tick = 50       # most due items looked at per tick
+# shutdown_grace_seconds = 30          # how long shutdown waits for running work
+# trigger_retry_limit = 3              # attempts at a failing trigger
+# trigger_retry_backoff_seconds = 30   # wait between those attempts
+
+# [memory]
+# strategy = "standard-2026-04"
+
+# [memory.consolidation]
+# model_alias = "fast"
+# temperature = 0.2
+# Absolute token threshold — used as the fallback when threshold_pct
+# is unset or when the conversation's chat-alias context window isn't
+# known to the model catalogue. Legacy configs that only set this
+# continue to work unchanged.
+# threshold_tokens = 8000
+# Context-relative threshold, as a percentage of the active
+# conversation's chat-alias context window. When set AND the catalogue
+# knows the model's ctx, `threshold_pct * ctx / 100` overrides
+# threshold_tokens. Recommended for operators routing aliases at
+# small-context local models — a 40% threshold against a 32k qwen2
+# model is 12800 tokens, vs. 8000 fixed, which matters much less on a
+# 200k Anthropic model. Valid range: 1–100.
+# threshold_pct = 40
+# target_pct = 40
+# Turns always kept live after a consolidation, however small the target.
+# min_keep_turns = 8
+
+# [memory.compression]
+# enabled = true
+# model_alias = "fast"
+# The N most-recent completed turns are exempt from the post-turn
+# compression sweep, so their raw detail stays available for
+# immediate follow-up turns. Set to 0 to compress every turn.
+# hot_buffer_size = 3
+
+# [memory.long_term]
+# Long-term rollup (topic-decant) — tier-shape knobs for how long-term memory is
+# organised, consumed by the `long_term` housekeeping target (see [housekeeping]).
+# The nightly dream keeps writing dated daily files. The rollup keeps roughly
+# max_daily_files of them raw; whenever there are more, a run decants the oldest
+# decant_batch_size into curated, de-duplicated per-topic files and deletes those
+# dailies (vault-snapshotted first). It runs daily on the housekeeping timer and
+# simply skips on days the count is at or below max_daily_files — so a large
+# backlog drains a few files per day rather than in one slow pass. A one-off fact
+# with no topical home goes to misc.md; a misc subsection past misc_promote_bullets
+# bullets graduates to its own topic file.
+# max_daily_files = 14
+# decant_batch_size = 4
+# misc_promote_bullets = 10
+#
+# Long-term memory is a catalog: each request gets an index of topics (one
+# line each), the pinned topics in full, and the last recent_dailies_days of
+# daily notes in full. Older daily notes not yet decanted are listed in the
+# index. The agent opens anything else with the catalog_read tool. Pin topics
+# with `sycamore catalog pin memory <topic>`; pinned topics load most-read
+# first until pin_budget_tokens is used, and the rest fall back to the index.
+# topic_max_tokens is the size at which the decant splits a topic.
+# pin_budget_tokens = 16384
+# recent_dailies_days = 3
+# topic_max_tokens = 3072
+
+# [memory.core]
+# Core memory (core.md) is loaded whole into every request, so it has a size
+# budget in estimated tokens. The dream adds new core facts under a
+# `## Unfiled` section; the "core" housekeeping target files them into their
+# sections and, while core is over max_tokens, moves sections down to long-term
+# memory (the "long_term" target then files them into topics). Mark a section
+# `## Heading <!-- keep -->` to keep it in core permanently. Default 6000.
+# max_tokens = 6000
+
+# [vault]
+# Per-file version history for Sycamore's internal markdown (the memory
+# tiers, the address-book bios, SOUL.md / SAFETY.md). First-party
+# subsystems take a backup before they overwrite one of these files, so a
+# bad rewrite can be rolled back per-file with `sycamore vault restore`.
+# Old versions are pruned during housekeeping with an age + min-keep
+# policy: delete versions older than retention_days, but always keep at
+# least min_keep of the most recent versions per file regardless of age.
+# (Distinct from a full backup/restore: the vault is fine-grained per-file
+# undo, not a whole-agent snapshot.)
+# retention_days = 90
+# min_keep = 10
+
+# [housekeeping]
+# The "bio tidy" pass: collapses a contact bio that has accreted weeks of
+# `## Dream updates (date)` sections into a single de-duplicated biography.
+# Runs out-of-process from the `sycamore-housekeeping.timer` systemd unit
+# (schedule lives in the timer, not here), holding the same lock as the dream
+# so the two never overlap. Off by default — opt in once you're happy with how
+# it tidies your real bios (`sycamore housekeeping --dry-run` previews).
+# enabled = false
+# Model alias for the tidy call. Defaults to "fast" only because that's the one
+# alias we can be reasonably sure exists. For real use you should point this at a
+# MID-RANGE model (Sonnet-class) — the built-in "chat" alias is Sonnet 4.6. The
+# tidy is off the per-turn hot path, so the extra cost is occasional, and the
+# quality difference is large: it matters most for the CORE tidy (dedup + de-rot
+# of core.md). In validation a fast model was timid (~13% smaller, left stale
+# facts behind) while Sonnet did the real job (~37% smaller, clean de-rot); the
+# bio tidy is fine on a cheaper model. Replace "fast" below with your Sonnet-class
+# alias.
+# model = "fast"
+# temperature = 0.2
+# max_tokens = 8192
+# Eligibility: only bios with at least this many `## Dream updates` sections are
+# tidied. Short / new / near-empty bios have nothing to collapse and are left
+# alone, so the pass can't mangle them.
+# min_dream_sections = 3
+# Which housekeeping domains run. Defaults to ["bios"]. The other domains are
+# opt-in — add them once you're happy with each on your data:
+#   "core"          file new core facts into sections and keep `core.md` under
+#                   its budget (see [memory.core]); pair with "long_term"
+#   "long_term"     file daily notes into long-term topics, one topic at a time
+#                   (see [memory.long_term])
+#   "conversations" reap ephemeral program/cron per-iteration conversation threads
+#                   (deterministic DB prune — see below; no LLM call)
+#   "programs"      reap terminal (completed/cancelled/failed) programs + run history
+#                   (deterministic DB prune — never touches a program's workspace)
+#   "shell_output"  reap buffered shell_exec output files
+#   "captures"      reap request/response captures (see [capture])
+#   "self_notes"    delete consumed note_to_self notes, log a daily note summary
+#                   and warn about unread notes going stale (see [monologue])
+#   "tempfiles"     delete editor backups (`file~`, `#file#`) in ~/.sycamore,
+#                   memory, the address book and helpers (no LLM call)
+#   "backup"        a full backup (mirror, then snapshot) before the other
+#                   targets run; needs [backup] dir (see [backup])
+# targets = ["bios"]
+# Output budget for one long-term decant merge (one topic rewritten per call).
+# Default 16384. Optional.
+# rollup_max_tokens = 16384
+# Deterministic prune sweeps (the "conversations" / "programs" / "shell_output" /
+# "captures" / "self_notes" / "tempfiles" targets above). Age-gated and irreversible (no vault — the vault is markdown
+# only); preview with `sycamore housekeeping --target conversations --dry-run`.
+# "conversations": ephemeral iteration threads older than this are reaped. Default 14.
+# ephemeral_conversation_retention_days = 14
+# "conversations" also reaps inner monologues the dream has finalised, once
+# they're older than this. Their content is already in memory. Default 30.
+# monologue_retention_days = 30
+# "programs": terminal programs (and their run history) older than this are reaped.
+# Default 30.
+# terminal_program_retention_days = 30
+# "shell_output": buffered shell_exec output files older than this are reaped.
+# Hours, not days — the buffer dir is pure scratch. Default 24.
+# shell_output_retention_hours = 24
+# "captures": request/response captures older than this are reaped. Default 168
+# (a week).
+# capture_retention_hours = 168
+# "self_notes": consumed self notes older than this are deleted. Default 14.
+# self_notes_retention_days = 14
+# "tempfiles": editor backups older than this are deleted. Hours; a day leaves
+# a backup alone while the edit it came from might still need it. Default 24.
+# tempfiles_retention_hours = 24
+
+[backup]
+# Backups (M52). Setting `dir` turns them on; remove it and backups are off
+# entirely. Under `dir`, "mirror/" is a live copy of the agent's directories
+# (the database is copied safely while the daemon runs), "snapshots/" holds
+# timestamped .tgz archives of the mirror, and "restores/" keeps a copy of any
+# file the agent overwrote when restoring from the mirror. `dir` must not be
+# inside a directory that is backed up. rsync must be installed.
+#
+#   sycamore backup mirror     # copy the database and rsync the directories
+#   sycamore backup snapshot   # archive the current mirror, then prune
+#   sycamore backup full       # mirror, then snapshot
+#   sycamore backup status     # how old the mirror and newest snapshot are
+#
+# Run `sycamore backup full` from cron, or add "backup" to [housekeeping]
+# targets to run it on the housekeeping timer.
+dir = "~/backups"
+# Backed up automatically: the Sycamore directory (~/.sycamore, or wherever
+# [directories] puts its parts), [directories] helpers and projects. Add
+# anything else here. Every backed-up directory must be inside your home.
+# extra_dirs = ["~/Notes", "~/scripts"]
+# rsync exclude patterns. Setting this replaces the built-in list.
+# excludes = ["node_modules", "__pycache__", ".venv", "venv", "*.pyc",
+#             ".mypy_cache", ".pytest_cache", ".ruff_cache"]
+# Snapshots older than this many days are deleted after each snapshot. Default 60.
+# snapshot_max_days = 60
+
+# [hub]
+# The sycamore-hub this agent shares helpers through (M54). Leave `url` unset
+# to turn components off. The token is this agent's own hub account token,
+# kept in Sycamore's secrets: the same one the socials helper uses.
+#
+#   sycamore components search                  # what's on the hub
+#   sycamore components install helper/<slug>   # install a published helper
+#   sycamore components list                    # what's installed here
+#   sycamore components update                  # install approved updates now
+#   sycamore components publish <dir>           # publish a release you own
+#
+# Add "components" to [housekeeping] targets to install approved updates to
+# installed helpers overnight. New helpers are never installed automatically.
+# url = "http://sycamorehub.local:4020"
+# The name of the secret holding the hub token. Default "socials_token".
+# token_secret = "socials_token"
+
+# [components]
+# Releases kept in the local cache per helper, for `sycamore components rollback`.
+# cache_keep = 3
+
+# [uploads]
+# Inbound files from sycamore-web (M55). When enabled, people chatting in the
+# web UI can send the agent a file. The daemon scans it with ClamAV and saves
+# it in the agent's ~/Downloads/, and the agent is reminded to file it
+# somewhere sensible. The web hides its upload button when this is off.
+# enabled = false
+# Largest file accepted, in bytes. Default 10485760 (10 MiB).
+# max_bytes = 10485760
+# Allowed extensions, lower case, no dot.
+# extensions = ["xlsx", "xls", "ods", "csv", "tsv", "pdf", "docx", "odt", "txt", "md", "json", "png", "jpg", "jpeg", "webp", "gif"]
+# "clamdscan" (default, needs clamd running), "clamscan", or "off". The daemon
+# refuses to start if uploads are on and the scanner is missing.
+# scan = "clamdscan"
+# A file the agent hasn't filed yet gets a note on the person's messages in
+# that conversation for this many hours, up to this many messages.
+# reminder_hours = 24
+# reminder_max_messages = 5
+
+# [attachments]
+# Outbound files in chat (M59). When enabled, the agent can attach a file to
+# its reply with the chat_attach tool, and the person downloads it from the
+# chat (the web shows images inline). The daemon keeps a copy in the data
+# directory and deletes it after retention_days. Inbound files are [uploads].
+# enabled = false
+# Largest file the agent can attach, in bytes. Default 10485760 (10 MiB).
+# max_bytes = 10485760
+# Days an attached copy is kept before it's deleted.
+# retention_days = 7
+# Most live attachments in one conversation, a backstop against a loop.
+# max_per_conversation = 50
+# Allowed extensions, lower case, no dot. Only types Sycamore knows a MIME
+# type for are accepted: png, jpg, jpeg, webp, gif, xlsx, ods, csv, md, txt,
+# json, pdf, zip.
+# extensions = ["png", "jpg", "jpeg", "webp", "gif", "xlsx", "ods", "csv", "md", "txt", "json", "pdf", "zip"]
+
+# [context_toc]
+# TOC context blocks (M45). For each directory listed here that contains a
+# TOC.md, Sycamore injects that file as a system block so the agent knows the
+# corpus exists and can `file_read` into it on demand. The agent (or operator,
+# or a helper) maintains each TOC.md; Sycamore only injects it. Only the listed
+# directories are ever read — a stray TOC.md elsewhere is inert. Paths are
+# tilde-expanded. Sycamore's own bundled docs (~/.local/share/sycamore/docs)
+# are ALWAYS injected automatically — no need to list them here.
+# dirs = ["~/Projects", "~/Notes"]
+# Per-directory estimated-token budget for an injected TOC. Over-budget bodies
+# are truncated with a visible, logged marker (never silently). Default 2000.
+# max_tokens_per_toc = 2000
+
+# [monologue]
+# The inner monologue (M50): a persistent internal conversation the agent
+# thinks in, fed by short notes it leaves itself during chats with the
+# `note_to_self` tool. Programs opt in to running there instead of in a fresh
+# conversation per run. The monologue is consolidated and dreamt like any
+# chat, so what the agent thinks about there is remembered. On by default.
+# The notes are read by a monologue program: create one with the command
+# `sycamore init` prints (a "reflections" daydream program), and
+# `sycamore doctor` warns if there isn't one.
+# See docs/configuration-reference.md, "Inner monologue".
+# enabled = true
+# Largest note, in estimated tokens. Longer notes are refused and the model is
+# told to shorten them. Default 80.
+# note_max_tokens = 80
+# Most notes one conversation may write in a rolling 24 hours. Default 5.
+# notes_per_conversation_per_day = 5
+# Most unread notes waiting for the monologue. Past this, new notes are
+# refused until a monologue program runs. Default 50.
+# max_pending_notes = 50
+
+# [daydream]
+# The daydream timer (M50.1). When the agent has been idle for a while, it
+# runs ONE non-urgent program that uses the daydream schedule (created with
+# `daydream: true`): reflecting on its notes, checking a feed, working slowly
+# through a backlog. Least recently run first; a program with nothing to do
+# is skipped for free. It never fires during a dream or housekeeping pass.
+# On by default; max_per_day caps the cost. Anything that must run on time
+# belongs on a cron schedule instead: on a busy agent, a daydream may never fire.
+# See docs/configuration-reference.md, "Daydreams".
+# enabled = true
+# Minutes with no human conversation before a daydream can fire. Program
+# runs don't count as conversation. Default 20.
+# idle_minutes = 20
+# Minimum minutes between daydreams. Default 60.
+# min_gap_minutes = 60
+# Most daydreams in one agent-local day: the real money guard, since the worst
+# case is this many program runs a day. Default 8.
+# max_per_day = 8
+# Agent-local time window daydreams may fire in, "HH:MM-HH:MM" (24-hour, end
+# exclusive). May cross midnight for a night-shift agent, e.g. "21:00-05:00".
+# Default "09:00-21:00".
+# window = "09:00-21:00"
+#
+# Several periods (M50.2). Instead of the one window above, the day can hold
+# several periods, each with its own idle_minutes and min_gap_minutes, so
+# daydreams follow when the agent is really quiet. Outside every period there
+# are no daydreams. Use EITHER window/idle_minutes/min_gap_minutes above OR
+# [[daydream.periods]], not both. Every period needs all three keys, and two
+# periods may not overlap. max_per_day stays one cap for the whole day, and
+# the gap runs from the last daydream in any period.
+# [[daydream.periods]]
+# window = "06:00-08:30"
+# idle_minutes = 10
+# min_gap_minutes = 30
+#
+# [[daydream.periods]]
+# window = "08:30-17:30"
+# idle_minutes = 20
+# min_gap_minutes = 60
+#
+# [[daydream.periods]]
+# window = "17:30-21:30"
+# idle_minutes = 10
+# min_gap_minutes = 20
+
+# [capture]
+# When true, every scheduler-dispatched Flow A trigger (event
+# triggers and the like) has its request + response written to
+# <data>/captures/ as trigger-<conversation>-<trigger>-<timestamp>-*.json.
+# Useful for confirming what the model actually received — e.g. which
+# tools were on the request — when a scheduler-dispatched turn
+# looks wrong. Off by default. Captures are pruned by the `captures`
+# housekeeping target ([housekeeping].capture_retention_hours, a week).
+# triggers = false
+
+# [gateways.chat]
+# Settings for the operator's direct chat surface (the chat socket,
+# used by the TUI and the web UI). Single-operator, so no rate limits.
+#
+# inbound_media_paths — path-prefix allowlist for chat-driven image
+# auto-attach (M33.8). When the operator pastes an absolute path ending
+# in .jpg/.jpeg/.png/.webp/.gif into chat, Sycamore loads + scales the
+# image and attaches it as an ImageBlock on the user turn ONLY if the
+# path starts with one of these prefixes. Entries should end with `/`
+# to prevent prefix collisions; `~` is expanded at use time.
+#
+# Escape hatches:
+#   ["/"]  — accept any path the Sycamore user can read.
+#   []     — disable auto-attach entirely.
+#
+# Default if the field is omitted entirely: [] (auto-attach off). A typical
+# setting:
+# inbound_media_paths = ["~/Pictures/", "~/Documents/", "~/Projects/"]
+
+# [mcp]
+# Remote MCP (Model Context Protocol) servers. Sycamore connects to each
+# as a CLIENT and exposes its tools to the agent, namespaced `<name>_<tool>`
+# (e.g. the Larkspur server's `search_companies` becomes
+# `larkspur_search_companies`). This slice supports remote
+# streamable-http servers only; public (no-auth) servers only.
+#
+# MCP tools are auto-enabled when their server is reachable — they do NOT
+# need to be listed in [tools].enabled. Their output is treated as
+# untrusted remote data (a safety note is attached to every MCP tool).
+#
+# health_check_interval_seconds — how often to re-probe each server's
+# availability. A long-running daemon never restarts to re-verify: a
+# server that is down at startup and comes up later (or vice-versa) is
+# picked up on the next probe. Default 3600 (hourly); minimum 60.
+# request_timeout_seconds — per-call bound for discovery + tool calls.
+# Default 30; minimum 1.
+# health_check_interval_seconds = 3600
+# request_timeout_seconds = 30
+#
+# One [[mcp.servers]] table per server:
+# [[mcp.servers]]
+# name = "larkspur"
+# url = "https://api.larkspur.example/mcp"
+# enabled = true
+
+# [activity]
+# Outbound activity signals (M39). Sycamore emits signals as it moves
+# between idle and working, so external services can react — e.g. animate
+# a front-panel LED while the agent is thinking, log activity to an API.
+# This is outbound telemetry only; it never feeds back into the agent.
+#
+# Events: activity.busy (idle->working), activity.idle (working->idle),
+# and per-turn turn.start / turn.end (carry flow, model, contact display
+# name, trigger kind, ids). "Working" means actively processing a turn —
+# a background task waiting for its next iteration is idle.
+#
+# Two independent, optional consumers. Configure either, both, or neither.
+#
+# hook — path to an executable run fire-and-forget on every signal, with
+# the event name as $1 and the signal JSON on stdin. No shell is used, so
+# wrap any arguments in your own script. Omit to disable.
+# hook = "/home/zee/bin/sycamore-activity.sh"
+# hook_timeout_ms = 5000
+#
+# [activity.mqtt] — publish signals to an MQTT broker. Omit broker_url to
+# disable. The state topic is RETAINED, so a subscriber connecting at any
+# time immediately learns the current busy/idle state (a restarted LED
+# daemon re-syncs instantly):
+#   <topic_prefix>/state       retained   {"state":"busy"|"idle","since":...}
+#   <topic_prefix>/turn/start  event      {flow, model, contact, ...}
+#   <topic_prefix>/turn/end    event      {... outcome, durationMs}
+# Broker credentials live here (this file is mode 0600).
+# [activity.mqtt]
+# broker_url = "mqtt://127.0.0.1:1883"
+# username = ""
+# password = ""
+# topic_prefix = "sycamore/zee"
+# qos = 0
+
+# [secrets]
+# Agent-level secret storage (M20). Stores credentials the agent uses
+# at runtime — WordPress Application Passwords, API keys, SMTP
+# credentials, etc.
+#
+# backend: which storage adapter to use. Only "encrypted-file" is
+# available in v1; future adapters (pass, keepassxc, vault, system
+# keyring) will plug in without core changes. Defaults to
+# "encrypted-file" when a passphrase is configured. Leave unset to
+# disable the secrets subsystem entirely.
+# backend = "encrypted-file"
+#
+# file: override the default secrets file path. Tilde-expanded.
+# Default: <data>/secrets.enc (usually ~/.sycamore/data/secrets.enc).
+# file = "~/.sycamore/secrets.enc"
+#
+# passphrase: master passphrase for the encrypted-file backend.
+# Required when secret tools (secret_get, secret_set, …) are in use.
+# Generate a strong one — this is the only thing standing between an
+# attacker with filesystem access and the plaintext secrets:
+#
+#   openssl rand -base64 32                         # 43 chars, ~192 bits
+#   openssl rand -hex 32                            # 64 chars, 256 bits
+#
+# The 0600 mode gate on this file is what protects the value at rest.
+# Changing the passphrase later invalidates the existing encrypted
+# store; re-key requires decrypting with the old, re-encrypting with
+# the new (no automated rotation in v1).
+# passphrase = "your-strong-passphrase-here"
+
+# ── Local LLM providers ──────────────────────────────────────────────
+#
+# Declare one [providers.<name>] section per LAN-hosted LLM endpoint.
+# The <name> is yours to choose (there are no reserved provider names);
+# it becomes the provider half of the provider/model pair used in alias
+# targets (e.g. myollamahost/llama3.2:3b).
+#
+# Naming convention:
+#   - Match the LAN hostname — clearest log output and `conv show`.
+#   - Use letters for banks of identical boxes (myollamahost-a, myollamahost-b).
+#   - Never bake the model into the provider name; the same box can
+#     serve multiple models and the alias decides which one.
+#
+# [providers.myollamahost]
+# Required. No trailing path for ollama-native — we append /api/chat
+# ourselves. For OpenAI-compat runtimes the equivalent would be the
+# full /v1 prefix, e.g. "http://myollamahost.local:11434/v1".
+# base_url = "http://myollamahost.local:11434"
+#
+# Protocol. "ollama-native" posts to /api/chat; "openai" posts to
+# /v1/chat/completions. Defaults to "ollama-native" when omitted.
+# Only "ollama-native" is supported today; "openai" is reserved for
+# a later mode switch.
+# protocol = "ollama-native"
+#
+# Optional bearer token for runtimes behind a reverse proxy with
+# access control. Most LAN deployments don't need this.
+# api_key = "sk-local-..."
+#
+# Override what the catalogue says about one model, for any provider
+# (built-in ones too). The model id goes in quotes.
+# [providers.myollamahost.models."llama3.2:3b"]
+# context_tokens = 8192
+# modalities = "text"          # text, text+image, text+image+audio or text+audio
+#
+# Aliases targeting the box:
+# [aliases.local-chat]
+# model = "myollamahost/llama3.2:3b"
+
+# ── Built-in LLM providers ───────────────────────────────────────────
+#
+# Built-in adapters for hosted providers. Each section is just an
+# `api_key`. Local providers (above) live alongside these but carry
+# `base_url` / `protocol` instead.
+
+# [providers.anthropic]
+# api_key = "sk-ant-..."
+
+# [providers.openrouter]
+# api_key = "sk-or-..."
+
+# ── HTTP server ──────────────────────────────────────────────────────
+
+# [http]
+# The HTTP listener is OFF by default. Nothing in Sycamore needs it: chat,
+# the CLI and the scheduler go through the socket and the database. Turn
+# it on only if something outside posts to `POST /events`. On a host with
+# several agents, enable it on one of them, or give each its own port.
+# enabled = false
+#
+# Where it binds when enabled. Default 127.0.0.1:3000 (loopback only).
+# Change `host` to "0.0.0.0" if you genuinely want remote access — the
+# OS firewall is the real boundary here, not Sycamore.
+# host = "127.0.0.1"
+# port = 3000
+
+# ── Database ─────────────────────────────────────────────────────────
+
+# [database]
+# client: "better-sqlite3" (default), "pg", or "mysql2".
+# client = "better-sqlite3"
+#
+# SQLite path. Tilde-expanded. Default ~/.sycamore/data/sycamore.sqlite.
+# file = "~/.sycamore/data/sycamore.sqlite"
+#
+# Postgres / MariaDB / MySQL: full connection string.
+# connection = "postgres://user:pass@localhost:5432/sycamore"
+
+# ── Logging ──────────────────────────────────────────────────────────
+
+# [log]
+# level: "debug" (very noisy), "info" (default), "warn", or "error".
+# level = "info"
+#
+# Render the diagnostic banner at startup (Configuration / Tools /
+# Providers / Secrets / Helpers). Defaults to true in development,
+# false in production.
+# startup_summary = true
+
+# ── Chat socket ──────────────────────────────────────────────────────
+
+# [chat]
+# auto_title_after_turns — give a conversation a title after this many
+# turns, using auto_title_model. 0 turns automatic titles off.
+# auto_title_after_turns = 3
+# auto_title_model = "fast"
+#
+# max_tool_rounds — how many tool-use rounds one interactive chat turn may
+# take before the tool loop is force-terminated. The default (20) is plenty
+# for ordinary conversation, but compute-heavy interactive work — building a
+# helper, iterating on a script, multi-file analysis — can legitimately need
+# more; raise it if you see "tool loop hit max rounds" in the logs mid-task.
+# Must be a positive whole number. Applies to the interactive chat surface
+# only; background tasks and programs carry their own caps (programs via
+# per-program `max_tool_rounds`).
+# max_tool_rounds = 30
+#
+# show_program_conversations — whether a client's conversation switcher
+# (the `/switch` list) includes program iteration threads: the ephemeral
+# `(program)` conversations each program run creates. These are
+# machine-driven and quickly bury your real conversations, so they are
+# hidden by default. Set true to surface them (handy when inspecting how a
+# program behaves during development). Defaults to false.
+# show_program_conversations = true
+#
+# show_monologue_conversations — whether the switcher also lists the agent's
+# inner monologue conversations (see [monologue]), newest first, so you can
+# read what it has been thinking about. A development tool, off by default.
+# Monologues are always read-only: nobody can send a message into one.
+# show_monologue_conversations = true
+#
+# since_previous_minutes — every message the agent receives starts with a
+# small tag giving the local time it was sent, so it knows the date and can
+# tell a message sent days later from one sent a minute later:
+#   <sent at="Fri 2026-10-09 10:15 BST" since_previous="3 days"/>
+# The tag has since_previous only when at least this many minutes have
+# passed since the turn before. Must be a positive whole number. Defaults
+# to 60.
+# since_previous_minutes = 60
+#
+# Override the chat-socket path. Default in production:
+# /var/sycamore/<agent_user>.sock (inside the shared, group-owned
+# `/var/sycamore/` directory the operator sets up once at install
+# time). Default in development: <projectRoot>/var/<agent_user>.sock.
+# socket_path = "/run/sycamore/agent.sock"
+#
+# socket_group — POSIX group to chown the socket to at startup. Leave
+# unset under the default /var/sycamore/ path: the socket inherits the
+# `sycamore` group from that directory's setgid bit and other accounts
+# connect via the group ACL. Set it when you point socket_path somewhere
+# without that inheritance (e.g. /tmp/sycamore.sock), otherwise the
+# socket lands in the agent user's primary group and no one else can
+# connect. The daemon must own the socket and belong to this group; if it
+# can't apply the group it logs a warning and leaves the socket in its
+# default group (it does NOT refuse to start — the chat socket is
+# optional, so a misconfig here won't take the daemon down).
+# socket_group = "users"
+#
+# operators — POSIX logins of the people who may run operator-only chat
+# commands over the socket. Today that's /dream, which runs the whole
+# agent's memory consolidation at the operator's cost. Anyone else who can
+# chat (a teammate on sycamore-web, say) is refused it. Unset or empty:
+# nobody can, and the operator runs `sycamore memory dream` from the shell.
+# operators = ["paul"]

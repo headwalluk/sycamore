@@ -1,0 +1,23 @@
+[Unit]
+Description=Sycamore — periodic bio housekeeping (bio tidy)
+# Like the dream, this is a standalone oneshot CLI invocation. It rewrites
+# contact bios (de-duplicating the dream's accreted updates), taking a vault
+# snapshot of each bio before overwriting it. It shares the dream's lockfile
+# — the wait-then-run acquisition means it never races a dream's writes.
+After=sycamore.service
+Requires=sycamore.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/sycamore housekeeping
+Environment=NODE_ENV=production
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:%h/.local/bin
+
+# Same hardening posture as the daemon + dream units — see
+# systemd/sycamore.service for the full rationale. No filesystem namespacing
+# on this unprivileged `--user` service: ProtectSystem/PrivateTmp/ReadWritePaths
+# each force a user namespace that remaps root to `nobody`, breaking tools that
+# read root-owned `/etc` config under a strict perms check. The OS is the
+# security boundary. `NoNewPrivileges=true` is a namespace-free prctl flag, so
+# it stays.
+NoNewPrivileges=true

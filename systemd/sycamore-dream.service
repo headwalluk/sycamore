@@ -1,0 +1,23 @@
+[Unit]
+Description=Sycamore — periodic dream consolidation
+# The daemon owns the SQLite WAL (busy-timeout absorbs incidental
+# overlap) so coupling is for clarity, not correctness — the dream
+# CLI's lockfile gate is what actually serialises against a manual
+# `/dream` from the chat surface.
+After=sycamore.service
+Requires=sycamore.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/sycamore memory dream
+Environment=NODE_ENV=production
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:%h/.local/bin
+
+# Same hardening posture as the daemon unit — see systemd/sycamore.service
+# for the full rationale. No filesystem namespacing on this unprivileged
+# `--user` service: ProtectSystem/PrivateTmp/ReadWritePaths each force a
+# user namespace that remaps root to `nobody`, which breaks any tool
+# reading a root-owned `/etc` config under a strict perms check (e.g.
+# git-over-ssh). The OS is the security boundary. `NoNewPrivileges=true`
+# is a namespace-free prctl flag, so it stays.
+NoNewPrivileges=true

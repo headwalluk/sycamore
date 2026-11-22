@@ -1,0 +1,72 @@
+# Sycamore in a container: one agent per container, systemd as PID 1.
+#
+# Build with `contrib/podman/sycamore-podman build [<git ref>]`, which
+# exports the ref into a clean build context (so a ref always gives the
+# same image) and passes the version labels. The context is the repo root.
+#
+# Nothing agent-specific is baked in: no users, no config, no keys. Those
+# come from the agent's volumes and its setup directory at run time; see
+# docs/podman.md.
+
+# The official Node image: Debian trixie, with Node from the nodejs.org
+# release files at an exact version. Changing Node is a deliberate edit
+# here, never something a rebuild picks up.
+ARG NODE_IMAGE=docker.io/library/node:24.22.3-trixie-slim
+
+# ── build: compile Sycamore, pack it, install the tarball system-wide ──
+FROM ${NODE_IMAGE} AS build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential python3 \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+# The packed tarball, not the checkout, is what gets installed, exactly as
+# on a bare-metal host. --prefix: commands in /usr/local/bin.
+RUN mkdir -p /tmp/pack \
+ && npm ci \
+ && npm pack --pack-destination /tmp/pack \
+ && npm install -g --prefix /usr/local --allow-scripts=peercred /tmp/pack/headwall-sycamore-*.tgz
+
+# ── runtime: no compilers; systemd, sshd and the tools helpers use ─────
+FROM ${NODE_IMAGE}
+ARG SYCAMORE_VERSION=unknown
+ARG SYCAMORE_REVISION=unknown
+LABEL org.opencontainers.image.title="Sycamore" \
+      org.opencontainers.image.description="A self-hosted, always-on AI agent: one container per agent" \
+      org.opencontainers.image.version="${SYCAMORE_VERSION}" \
+      org.opencontainers.image.revision="${SYCAMORE_REVISION}" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      systemd systemd-sysv dbus dbus-user-session libpam-systemd \
+      openssh-server openssh-client \
+      ca-certificates curl git jq less nano procps python3 rsync sqlite3 \
+ && rm -rf /var/lib/apt/lists/* \
+ # The package makes host keys at install time; every container would
+ # share them. container-setup makes each agent's own, on a volume.
+ && rm -f /etc/ssh/ssh_host_* \
+ # The image's stock `node` user (uid 1000) isn't used.
+ && userdel --remove node
+
+COPY --from=build /usr/local/lib/node_modules/@headwall /usr/local/lib/node_modules/@headwall
+RUN ln -s ../lib/node_modules/@headwall/sycamore/bin/sycamore /usr/local/bin/sycamore \
+ && ln -s ../lib/node_modules/@headwall/sycamore/bin/sycamore-daemon /usr/local/bin/sycamore-daemon \
+ && sycamore --version
+
+# The chat socket directory: setgid so sockets join the group, sticky so
+# only a socket's owner can remove it (docs/installation.md, step 2).
+RUN groupadd --system sycamore \
+ && install -d -m 3775 -o root -g sycamore /var/sycamore
+
+COPY contrib/podman/image/sshd-sycamore.conf /etc/ssh/sshd_config.d/10-sycamore.conf
+COPY contrib/podman/image/container-setup contrib/podman/image/agent-setup /usr/local/lib/sycamore-podman/
+COPY contrib/podman/image/sycamore-container-setup.service /etc/systemd/system/
+RUN chmod 0755 /usr/local/lib/sycamore-podman/container-setup /usr/local/lib/sycamore-podman/agent-setup \
+ && systemctl enable sycamore-container-setup.service \
+ && mkdir -p /etc/systemd/system/ssh.service.d \
+ && printf '[Unit]\nRequires=sycamore-container-setup.service\nAfter=sycamore-container-setup.service\n' \
+      > /etc/systemd/system/ssh.service.d/10-sycamore.conf
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

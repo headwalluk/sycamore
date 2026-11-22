@@ -1,0 +1,800 @@
+#!/bin/bash
+#
+# sycamore-podman: build, run, upgrade and back up Sycamore agents in
+# rootless Podman, one agent per container. See docs/podman.md.
+#
+# Runs on the host as your own user. Needs bash, git and Podman 4.4 or
+# newer (for Quadlet); not Node. Each agent is a Quadlet container
+# (~/.config/containers/systemd/sycamore-<agent>.container), so it's a
+# `systemctl --user` service on this machine: it starts at boot (with
+# linger) and logs to the journal.
+#
+#   sycamore-podman build [<git ref>]        build an image from a ref (default HEAD)
+#   sycamore-podman create [options]         set up a new agent (asks what it needs)
+#   sycamore-podman list                     the agents on this machine
+#   sycamore-podman start|stop|restart <agent>
+#   sycamore-podman status <agent>           container, image version, daemon, timers
+#   sycamore-podman logs <agent> [-f]        the daemon's log
+#   sycamore-podman doctor <agent>           run `sycamore doctor` inside
+#   sycamore-podman shell <agent>            a shell as the agent's user
+#   sycamore-podman upgrade <agent> <image>  move an agent to another image
+#   sycamore-podman backup <agent> [<dir>]   export the agent's volumes (stops it briefly)
+#   sycamore-podman restore <agent> <home.tar> <ssh.tar>
+#   sycamore-podman remove <agent> [--delete-data]
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+readonly REPO_ROOT
+
+readonly IMAGE_REPO="localhost/sycamore"
+readonly CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME}/.config}"
+readonly STATE_ROOT="${CONFIG_HOME}/sycamore-podman"
+# The user Quadlet generator reads ~/.config, whatever this shell's XDG says.
+readonly QUADLET_DIR="${HOME}/.config/containers/systemd"
+readonly MIN_PODMAN_MAJOR=4
+readonly MIN_PODMAN_MINOR=4
+
+# Fixed uids: /etc/passwd is rebuilt on every container, so ids must not drift.
+readonly AGENT_UID=2000
+readonly FIRST_PERSON_UID=3000
+readonly DEFAULT_SSH_PORT=2222
+readonly DEFAULT_MEMORY="2g"
+readonly LOOPBACK="127.0.0.1"
+readonly NAME_PATTERN='^[a-z][a-z0-9-]{0,30}$'
+readonly READY_TIMEOUT_SECONDS=240
+readonly SOCKET_TIMEOUT_SECONDS=90
+
+readonly DEFAULT_CLIENT_REPO="https://github.com/headwalluk/sycamore-client.git"
+readonly GO_IMAGE="docker.io/library/golang:1.26-trixie"
+readonly SETUP_SCRIPT="/usr/local/lib/sycamore-podman/agent-setup"
+
+# ── Output ────────────────────────────────────────────────────────────
+
+say() {
+  echo "==> $*"
+}
+
+note() {
+  echo "    $*"
+}
+
+fail() {
+  echo "sycamore-podman: $*" >&2
+  exit 1
+}
+
+usage() {
+  sed -n '3,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+# ── Names ─────────────────────────────────────────────────────────────
+
+container_name() { echo "sycamore-$1"; }
+service_name() { echo "sycamore-$1.service"; }
+quadlet_file() { echo "${QUADLET_DIR}/sycamore-$1.container"; }
+home_volume() { echo "sycamore-$1-home"; }
+ssh_volume() { echo "sycamore-$1-ssh"; }
+agent_state_dir() { echo "${STATE_ROOT}/$1"; }
+
+require_agent() {
+  local agent="${1:-}"
+  [[ -n "${agent}" ]] || fail "name the agent, e.g. sycamore-podman status fern"
+  [[ -f "$(quadlet_file "${agent}")" ]] || fail "there's no agent called ${agent} (sycamore-podman list)"
+}
+
+# Read one KEY=value from an agent's host.env.
+host_setting() {
+  local agent="$1"
+  local key="$2"
+  local file
+  file="$(agent_state_dir "${agent}")/host.env"
+  [[ -r "${file}" ]] || fail "${file} is missing"
+  sed -n "s/^${key}=//p" "${file}"
+}
+
+# ── Podman helpers ────────────────────────────────────────────────────
+
+check_podman() {
+  command -v podman >/dev/null || fail "podman isn't installed"
+  local version
+  version="$(podman version --format '{{.Client.Version}}')"
+  local major="${version%%.*}"
+  local rest="${version#*.}"
+  local minor="${rest%%.*}"
+  local is_new_enough=false
+  if ((major > MIN_PODMAN_MAJOR)) || ((major == MIN_PODMAN_MAJOR && minor >= MIN_PODMAN_MINOR)); then
+    is_new_enough=true
+  fi
+  [[ "${is_new_enough}" == true ]] ||
+    fail "Podman ${version} is too old: Quadlet needs ${MIN_PODMAN_MAJOR}.${MIN_PODMAN_MINOR} or newer"
+}
+
+# Run a command in the container as root.
+root_exec() {
+  local agent="$1"
+  shift
+  podman exec "$(container_name "${agent}")" "$@"
+}
+
+# Run a command in the container as the agent's user, with its user manager.
+agent_exec() {
+  local agent="$1"
+  shift
+  podman exec -u "${agent}" -w "/home/${agent}" \
+    -e HOME="/home/${agent}" \
+    -e XDG_RUNTIME_DIR="/run/user/${AGENT_UID}" \
+    -e DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${AGENT_UID}/bus" \
+    "$(container_name "${agent}")" "$@"
+}
+
+# Wait for systemd in the container, then the agent's user manager.
+wait_until_ready() {
+  local agent="$1"
+  local deadline=$((SECONDS + READY_TIMEOUT_SECONDS))
+  local state=""
+  while ((SECONDS < deadline)); do
+    state="$(root_exec "${agent}" systemctl is-system-running 2>/dev/null || true)"
+    if [[ "${state}" == "running" || "${state}" == "degraded" ]]; then
+      break
+    fi
+    sleep 2
+  done
+  [[ "${state}" == "running" || "${state}" == "degraded" ]] ||
+    fail "the container didn't finish booting in ${READY_TIMEOUT_SECONDS}s (state: ${state:-not running}). Try: sycamore-podman logs ${agent}"
+  if [[ "${state}" == "degraded" ]]; then
+    note "systemd in the container reports 'degraded'; failed units:"
+    root_exec "${agent}" systemctl --failed --no-legend | sed 's/^/      /'
+  fi
+  while ((SECONDS < deadline)); do
+    if root_exec "${agent}" systemctl is-active --quiet "user@${AGENT_UID}.service"; then
+      return 0
+    fi
+    sleep 2
+  done
+  fail "the agent's user manager didn't start. Try: sycamore-podman shell ${agent}"
+}
+
+wait_for_socket() {
+  local agent="$1"
+  local socket="/var/sycamore/${agent}.sock"
+  local deadline=$((SECONDS + SOCKET_TIMEOUT_SECONDS))
+  while ((SECONDS < deadline)); do
+    if root_exec "${agent}" test -S "${socket}"; then
+      return 0
+    fi
+    sleep 2
+  done
+  fail "the daemon didn't open ${socket} in ${SOCKET_TIMEOUT_SECONDS}s. Try: sycamore-podman logs ${agent}"
+}
+
+# Is something already listening on this loopback port?
+is_port_taken() {
+  local port="$1"
+  (exec 3<>"/dev/tcp/${LOOPBACK}/${port}") 2>/dev/null
+}
+
+# The newest image built by `build`: its <version>-<commit> tag, which
+# never moves, rather than the <version> tag a rebuild reuses.
+newest_image() {
+  podman images --format '{{.Repository}}:{{.Tag}}' --sort created "${IMAGE_REPO}" 2>/dev/null |
+    grep -E -- '-[0-9a-f]{7}$' | head -n 1
+}
+
+# Can rootless containers here be given a memory cap? Not when the kernel
+# has the memory cgroup off (Raspberry Pi OS boots with cgroup_disable=memory).
+has_memory_controller() {
+  podman info --format '{{.Host.CgroupControllers}}' | grep -qw memory
+}
+
+# ── build ─────────────────────────────────────────────────────────────
+
+cmd_build() {
+  local ref="${1:-HEAD}"
+  check_podman
+  local commit
+  commit="$(git -C "${REPO_ROOT}" rev-parse --verify "${ref}^{commit}" 2>/dev/null)" ||
+    fail "${ref} isn't a commit in ${REPO_ROOT}"
+
+  if [[ "${ref}" == "HEAD" ]] && [[ -n "$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=no)" ]]; then
+    note "you have uncommitted changes; the image is built from HEAD and won't include them"
+  fi
+
+  local context_dir
+  context_dir="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '${context_dir}'" EXIT
+  git -C "${REPO_ROOT}" archive "${commit}" | tar -x -C "${context_dir}"
+  [[ -f "${context_dir}/contrib/podman/Containerfile" ]] ||
+    fail "${ref} has no contrib/podman/Containerfile (it predates the Podman tooling)"
+
+  local version
+  version="$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "${context_dir}/package.json" | head -n 1)"
+  [[ -n "${version}" ]] || fail "couldn't read the version from package.json at ${ref}"
+  local short_commit="${commit:0:7}"
+  local tag="${IMAGE_REPO}:${version}-${short_commit}"
+
+  say "building ${tag} from ${ref} (${short_commit})"
+  podman build \
+    --file "${context_dir}/contrib/podman/Containerfile" \
+    --build-arg "SYCAMORE_VERSION=${version}" \
+    --build-arg "SYCAMORE_REVISION=${commit}" \
+    --tag "${tag}" \
+    --tag "${IMAGE_REPO}:${version}" \
+    "${context_dir}"
+  say "built ${tag}"
+  note "also tagged ${IMAGE_REPO}:${version}"
+}
+
+# ── create ────────────────────────────────────────────────────────────
+
+# Ask for a value, with a default. Echo the answer.
+ask() {
+  local question="$1"
+  local default="${2:-}"
+  local answer
+  if [[ -n "${default}" ]]; then
+    read -r -p "${question} [${default}]: " answer
+    echo "${answer:-${default}}"
+  else
+    read -r -p "${question}: " answer
+    echo "${answer}"
+  fi
+}
+
+# Ask for a secret without echoing it. Echo the answer.
+ask_secret() {
+  local question="$1"
+  local answer
+  read -r -s -p "${question}: " answer
+  echo >&2
+  echo "${answer}"
+}
+
+default_ssh_key() {
+  local candidate
+  for candidate in id_ed25519 id_ecdsa id_rsa; do
+    if [[ -r "${HOME}/.ssh/${candidate}.pub" ]]; then
+      echo "${HOME}/.ssh/${candidate}.pub"
+      return 0
+    fi
+  done
+  echo ""
+}
+
+full_name_of() {
+  local login="$1"
+  local gecos
+  gecos="$(getent passwd "${login}" | cut -d: -f5 | cut -d, -f1)"
+  echo "${gecos:-${login}}"
+}
+
+# The first loopback port from DEFAULT_SSH_PORT that's free and not
+# claimed by another agent here.
+free_ssh_port() {
+  local port="${DEFAULT_SSH_PORT}"
+  while is_port_taken "${port}" || grep -qs "^SSH_PORT=${port}$" "${STATE_ROOT}"/*/host.env; do
+    port=$((port + 1))
+  done
+  echo "${port}"
+}
+
+read_key_file() {
+  local file="$1"
+  [[ -r "${file}" ]] || fail "can't read ${file}"
+  tr -d '[:space:]' <"${file}"
+}
+
+capitalise() {
+  local word="$1"
+  echo "${word^}"
+}
+
+write_quadlet() {
+  local agent="$1"
+  local image="$2"
+  local port="$3"
+  local memory="$4"
+  local setup_dir
+  setup_dir="$(agent_state_dir "${agent}")/setup"
+  local podman_args="--systemd=always"
+  if has_memory_controller; then
+    podman_args="${podman_args} --memory=${memory}"
+  else
+    note "no memory cap: this kernel doesn't give rootless containers the memory cgroup"
+    note "(on a Raspberry Pi, add cgroup_enable=memory to /boot/firmware/cmdline.txt and reboot)"
+  fi
+  mkdir -p "${QUADLET_DIR}"
+  cat >"$(quadlet_file "${agent}")" <<EOF
+# Sycamore agent ${agent}. Written by sycamore-podman create; upgrade
+# changes Image=. Generated unit: $(service_name "${agent}")
+[Unit]
+Description=Sycamore agent ${agent}
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=$(container_name "${agent}")
+Image=${image}
+HostName=${agent}
+PublishPort=${LOOPBACK}:${port}:22
+Volume=$(home_volume "${agent}"):/home/${agent}
+Volume=$(ssh_volume "${agent}"):/etc/ssh/host-keys
+Volume=${setup_dir}:/etc/sycamore-podman:ro,Z
+Timezone=local
+Label=org.headwall.sycamore.agent=${agent}
+PodmanArgs=${podman_args}
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
+EOF
+}
+
+# Add the agent's host key to known_hosts, read straight from the container
+# (over podman, not the network), replacing a stale entry for the same port.
+trust_host_key() {
+  local agent="$1"
+  local port="$2"
+  local known_hosts="$3"
+  local host_entry="[${LOOPBACK}]:${port}"
+  local host_key
+  host_key="$(root_exec "${agent}" cat /etc/ssh/host-keys/ssh_host_ed25519_key.pub | awk '{print $1 " " $2}')"
+  [[ -n "${host_key}" ]] || fail "couldn't read the container's SSH host key"
+
+  mkdir -p "$(dirname "${known_hosts}")"
+  touch "${known_hosts}"
+  chmod 0600 "${known_hosts}"
+  if ssh-keygen -F "${host_entry}" -f "${known_hosts}" >/dev/null 2>&1; then
+    if ssh-keygen -F "${host_entry}" -f "${known_hosts}" | grep -qF "${host_key}"; then
+      note "${known_hosts} already trusts ${host_entry}"
+      return 0
+    fi
+    ssh-keygen -R "${host_entry}" -f "${known_hosts}" >/dev/null 2>&1
+    note "removed an old host key for ${host_entry} from ${known_hosts}"
+  fi
+  echo "${host_entry} ${host_key}" >>"${known_hosts}"
+  note "added ${agent}'s host key to ${known_hosts}"
+}
+
+# Build sycamore-tui in a throwaway Go container and install it.
+install_tui() {
+  local bin_dir="$1"
+  local client_repo="$2"
+  local client_ref="$3"
+  local work_dir
+  work_dir="$(mktemp -d)"
+  say "building sycamore-tui from ${client_repo} (${client_ref})"
+  git clone --quiet --depth 1 --branch "${client_ref}" "${client_repo}" "${work_dir}/src" ||
+    fail "couldn't clone ${client_repo}"
+  mkdir -p "${work_dir}/out"
+  # The Go output (a line per downloaded module) only matters if it fails.
+  if ! podman run --rm \
+    -v "${work_dir}/src:/src:ro,Z" \
+    -v "${work_dir}/out:/out:Z" \
+    -w /src \
+    -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
+    "${GO_IMAGE}" go build -o /out/sycamore-tui ./tui >"${work_dir}/build.log" 2>&1; then
+    cat "${work_dir}/build.log" >&2
+    fail "building sycamore-tui failed (above)"
+  fi
+  mkdir -p "${bin_dir}"
+  install -m 0755 "${work_dir}/out/sycamore-tui" "${bin_dir}/sycamore-tui"
+  rm -rf "${work_dir}"
+  note "installed ${bin_dir}/sycamore-tui"
+  if [[ ":${PATH}:" != *":${bin_dir}:"* ]]; then
+    note "${bin_dir} isn't on your PATH; add it, or run ${bin_dir}/sycamore-tui"
+  fi
+}
+
+# Add [instance.<agent>] to the client's config, creating the file if needed.
+configure_client() {
+  local agent="$1"
+  local port="$2"
+  local login="$3"
+  local identity="$4"
+  local client_config="$5"
+  if [[ -f "${client_config}" ]] && grep -q "^\[instance\.${agent}\]" "${client_config}"; then
+    note "${client_config} already has [instance.${agent}]; left it alone"
+    return 0
+  fi
+  mkdir -p "$(dirname "${client_config}")"
+  if [[ ! -f "${client_config}" ]]; then
+    printf 'default = "%s"\n' "${agent}" >"${client_config}"
+  fi
+  {
+    printf '\n# Added by sycamore-podman create\n[instance.%s]\n' "${agent}"
+    printf 'host     = "%s"\n' "${LOOPBACK}"
+    printf 'port     = %s\n' "${port}"
+    printf 'user     = "%s"\n' "${login}"
+    printf 'socket   = "/var/sycamore/%s.sock"\n' "${agent}"
+    if [[ -n "${identity}" ]]; then
+      printf 'identity = "%s"\n' "${identity}"
+    fi
+    printf 'team     = "podman"\n'
+  } >>"${client_config}"
+  note "added [instance.${agent}] to ${client_config}"
+}
+
+cmd_create() {
+  local agent=""
+  local image=""
+  local port=""
+  local memory="${DEFAULT_MEMORY}"
+  local person_login="${USER:-$(id -un)}"
+  local person_name=""
+  local ssh_key=""
+  local anthropic_key_file=""
+  local openrouter_key_file=""
+  local is_interactive=true
+  local wants_tui=true
+  local wants_tui_rebuild=false
+  local client_repo="${DEFAULT_CLIENT_REPO}"
+  local client_ref="main"
+  local bin_dir="${HOME}/.local/bin"
+  local known_hosts="${HOME}/.ssh/known_hosts"
+  local client_config="${CONFIG_HOME}/sycamore-client/config.toml"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --name) agent="$2"; shift 2 ;;
+      --image) image="$2"; shift 2 ;;
+      --port) port="$2"; shift 2 ;;
+      --memory) memory="$2"; shift 2 ;;
+      --person-login) person_login="$2"; shift 2 ;;
+      --person-name) person_name="$2"; shift 2 ;;
+      --ssh-key) ssh_key="$2"; shift 2 ;;
+      --anthropic-key-file) anthropic_key_file="$2"; shift 2 ;;
+      --openrouter-key-file) openrouter_key_file="$2"; shift 2 ;;
+      --yes) is_interactive=false; shift ;;
+      --no-tui) wants_tui=false; shift ;;
+      --rebuild-tui) wants_tui_rebuild=true; shift ;;
+      --client-repo) client_repo="$2"; shift 2 ;;
+      --client-ref) client_ref="$2"; shift 2 ;;
+      --bin-dir) bin_dir="$2"; shift 2 ;;
+      --known-hosts) known_hosts="$2"; shift 2 ;;
+      --client-config) client_config="$2"; shift 2 ;;
+      *) fail "unknown option for create: $1" ;;
+    esac
+  done
+
+  check_podman
+  [[ -n "${image}" ]] || image="$(newest_image)"
+  [[ -n "${image}" ]] || fail "no Sycamore image here yet. Build one first: sycamore-podman build"
+  podman image exists "${image}" || fail "there's no image ${image}"
+
+  if [[ "${is_interactive}" == true ]]; then
+    [[ -t 0 ]] || fail "create asks questions; run it in a terminal, or pass --yes with every option"
+    echo "Setting up a new Sycamore agent from ${image}."
+    echo
+    [[ -n "${agent}" ]] || agent="$(ask "Agent name (lowercase, e.g. fern)")"
+  fi
+  [[ "${agent}" =~ ${NAME_PATTERN} ]] ||
+    fail "the agent name must be lowercase letters, digits and hyphens, starting with a letter (got '${agent}')"
+  [[ "${agent}" != "${person_login}" ]] || fail "the agent can't have your login name (${person_login})"
+  [[ "${person_login}" =~ ${NAME_PATTERN} ]] ||
+    fail "your login '${person_login}' isn't one the container can use; pass --person-login"
+  [[ ! -f "$(quadlet_file "${agent}")" ]] || fail "there's already an agent called ${agent}"
+  if podman volume exists "$(home_volume "${agent}")"; then
+    fail "volume $(home_volume "${agent}") already exists (from a removed agent?). Remove it, or use restore."
+  fi
+
+  local anthropic_key=""
+  local openrouter_key=""
+  if [[ -n "${anthropic_key_file}" ]]; then anthropic_key="$(read_key_file "${anthropic_key_file}")"; fi
+  if [[ -n "${openrouter_key_file}" ]]; then openrouter_key="$(read_key_file "${openrouter_key_file}")"; fi
+
+  [[ -n "${ssh_key}" ]] || ssh_key="$(default_ssh_key)"
+  [[ -n "${person_name}" ]] || person_name="$(full_name_of "${person_login}")"
+  [[ -n "${port}" ]] || port="$(free_ssh_port)"
+
+  if [[ "${is_interactive}" == true ]]; then
+    if [[ -z "${anthropic_key}" ]]; then
+      anthropic_key="$(ask_secret "Anthropic API key (sk-ant-…, not shown)")"
+    fi
+    if [[ -z "${openrouter_key}" ]]; then
+      openrouter_key="$(ask_secret "OpenRouter API key (optional; Enter to skip)")"
+    fi
+    ssh_key="$(ask "Your SSH public key" "${ssh_key}")"
+    person_name="$(ask "Your name, as the agent should know you" "${person_name}")"
+    port="$(ask "SSH port on ${LOOPBACK}" "${port}")"
+  fi
+
+  [[ -n "${anthropic_key}" ]] || fail "an Anthropic API key is required (the built-in model aliases use Anthropic)"
+  [[ -n "${ssh_key}" && -r "${ssh_key}" ]] || fail "can't read the SSH public key '${ssh_key}'; pass --ssh-key"
+  grep -q '^ssh-\|^ecdsa-\|^sk-' "${ssh_key}" || fail "${ssh_key} doesn't look like an SSH public key"
+  [[ "${port}" =~ ^[0-9]+$ ]] || fail "the port must be a number"
+  ! is_port_taken "${port}" || fail "port ${port} on ${LOOPBACK} is already in use"
+
+  local identity=""
+  local private_key="${ssh_key%.pub}"
+  if [[ "${private_key}" != "${ssh_key}" && -r "${private_key}" ]]; then
+    identity="${private_key}"
+  fi
+
+  # ── State: what the container reads, and what the host remembers ──
+  local state_dir
+  state_dir="$(agent_state_dir "${agent}")"
+  mkdir -p "${state_dir}/setup/people"
+  chmod 0700 "${state_dir}"
+  cat >"${state_dir}/setup/agent.env" <<EOF
+# Read by container-setup on every boot. Fixed uids: don't change them.
+AGENT_NAME=${agent}
+AGENT_UID=${AGENT_UID}
+PEOPLE="${person_login}:${FIRST_PERSON_UID}"
+EOF
+  cp "${ssh_key}" "${state_dir}/setup/people/${person_login}.pub"
+  cat >"${state_dir}/host.env" <<EOF
+# sycamore-podman's notes on this agent. Not read by the container.
+IMAGE=${image}
+SSH_PORT=${port}
+PERSON_LOGIN=${person_login}
+EOF
+
+  say "creating ${agent} from ${image}"
+  write_quadlet "${agent}" "${image}" "${port}" "${memory}"
+  systemctl --user daemon-reload
+  systemctl --user start "$(service_name "${agent}")"
+
+  say "waiting for the container to boot"
+  wait_until_ready "${agent}"
+
+  say "setting up the agent"
+  local display_name
+  display_name="$(capitalise "${agent}")"
+  {
+    printf 'anthropic %s\n' "${anthropic_key}"
+    if [[ -n "${openrouter_key}" ]]; then printf 'openrouter %s\n' "${openrouter_key}"; fi
+  } | podman exec -i -u "${agent}" -w "/home/${agent}" -e HOME="/home/${agent}" \
+    "$(container_name "${agent}")" "${SETUP_SCRIPT}" \
+    --person-login "${person_login}" --person-name "${person_name}" --display-name "${display_name}" |
+    sed 's/^/    /' ||
+    fail "agent setup failed (above). Look with: sycamore-podman shell ${agent}. Start again with: sycamore-podman remove ${agent} --delete-data"
+  anthropic_key=""
+  openrouter_key=""
+
+  say "waiting for the daemon"
+  wait_for_socket "${agent}"
+
+  say "connecting your client"
+  trust_host_key "${agent}" "${port}" "${known_hosts}"
+  if [[ "${wants_tui}" == true ]]; then
+    if [[ -x "${bin_dir}/sycamore-tui" && "${wants_tui_rebuild}" == false ]]; then
+      note "${bin_dir}/sycamore-tui is already installed (--rebuild-tui to rebuild it)"
+    else
+      install_tui "${bin_dir}" "${client_repo}" "${client_ref}"
+    fi
+  fi
+  configure_client "${agent}" "${port}" "${person_login}" "${identity}" "${client_config}"
+
+  echo
+  say "${display_name} is running."
+  note "Chat:    sycamore-tui --instance ${agent}"
+  note "Status:  sycamore-podman status ${agent}"
+  note "Health:  sycamore-podman doctor ${agent}"
+  if [[ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" != "yes" ]]; then
+    note "To start ${agent} at boot without logging in: loginctl enable-linger $(id -un)"
+  fi
+}
+
+# ── Lifecycle ─────────────────────────────────────────────────────────
+
+cmd_list() {
+  local found=false
+  local file
+  for file in "${QUADLET_DIR}"/sycamore-*.container; do
+    [[ -e "${file}" ]] || continue
+    found=true
+    local agent
+    agent="$(basename "${file}" .container)"
+    agent="${agent#sycamore-}"
+    local state
+    state="$(systemctl --user is-active "$(service_name "${agent}")" 2>/dev/null || true)"
+    printf '%-20s %-10s %s\n' "${agent}" "${state}" "$(host_setting "${agent}" IMAGE)"
+  done
+  [[ "${found}" == true ]] || echo "No agents yet. Create one: sycamore-podman create"
+}
+
+cmd_service() {
+  local verb="$1"
+  local agent="${2:-}"
+  require_agent "${agent}"
+  systemctl --user "${verb}" "$(service_name "${agent}")"
+  if [[ "${verb}" != "stop" ]]; then
+    wait_until_ready "${agent}"
+  fi
+  say "${agent}: ${verb} done"
+}
+
+cmd_status() {
+  local agent="${1:-}"
+  require_agent "${agent}"
+  local service_state
+  service_state="$(systemctl --user is-active "$(service_name "${agent}")" 2>/dev/null || true)"
+  echo "Agent:      ${agent}"
+  echo "Service:    $(service_name "${agent}") (${service_state})"
+  echo "Image:      $(host_setting "${agent}" IMAGE)"
+  echo "SSH:        ${LOOPBACK}:$(host_setting "${agent}" SSH_PORT)"
+  if [[ "${service_state}" != "active" ]]; then
+    return 0
+  fi
+  local version
+  version="$(podman inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}} ({{index .Config.Labels "org.opencontainers.image.revision"}})' "$(container_name "${agent}")")"
+  echo "Version:    ${version}"
+  echo "Container:  $(root_exec "${agent}" systemctl is-system-running 2>/dev/null || true)"
+  echo "Daemon:     $(agent_exec "${agent}" systemctl --user is-active sycamore.service 2>/dev/null || true)"
+  echo "Timers:"
+  agent_exec "${agent}" systemctl --user list-timers --no-pager --no-legend 'sycamore-*' 2>/dev/null |
+    sed 's/^/  /' || true
+}
+
+cmd_logs() {
+  local agent="${1:-}"
+  require_agent "${agent}"
+  shift
+  root_exec "${agent}" journalctl --no-pager --output=cat _SYSTEMD_USER_UNIT=sycamore.service -n 200 "$@"
+}
+
+cmd_doctor() {
+  local agent="${1:-}"
+  require_agent "${agent}"
+  agent_exec "${agent}" sycamore doctor
+}
+
+cmd_shell() {
+  local agent="${1:-}"
+  require_agent "${agent}"
+  # A TTY only when there is one: `-t` with no terminal hangs a script.
+  local tty_flags=(-i)
+  [[ -t 0 ]] && tty_flags=(-it)
+  podman exec "${tty_flags[@]}" -u "${agent}" -w "/home/${agent}" \
+    -e HOME="/home/${agent}" \
+    -e XDG_RUNTIME_DIR="/run/user/${AGENT_UID}" \
+    -e DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${AGENT_UID}/bus" \
+    "$(container_name "${agent}")" bash -l
+}
+
+cmd_upgrade() {
+  local agent="${1:-}"
+  local image="${2:-}"
+  require_agent "${agent}"
+  [[ -n "${image}" ]] || fail "name the image, e.g. sycamore-podman upgrade ${agent} $(newest_image)"
+  podman image exists "${image}" || fail "there's no image ${image}"
+  local old_image
+  old_image="$(host_setting "${agent}" IMAGE)"
+  [[ "${old_image}" != "${image}" ]] || fail "${agent} is already on ${image}"
+
+  say "moving ${agent} from ${old_image} to ${image}"
+  local file
+  file="$(quadlet_file "${agent}")"
+  sed -i "s|^Image=.*|Image=${image}|" "${file}"
+  sed -i "s|^IMAGE=.*|IMAGE=${image}|" "$(agent_state_dir "${agent}")/host.env"
+  systemctl --user daemon-reload
+  # Restarting the Quadlet service replaces the container; the volumes stay.
+  systemctl --user restart "$(service_name "${agent}")"
+  wait_until_ready "${agent}"
+  wait_for_socket "${agent}"
+  say "${agent} is on ${image}"
+  note "To go back: sycamore-podman upgrade ${agent} ${old_image}"
+}
+
+cmd_backup() {
+  local agent="${1:-}"
+  local backup_dir="${2:-${PWD}}"
+  require_agent "${agent}"
+  mkdir -p "${backup_dir}"
+  local stamp
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  local home_tar="${backup_dir}/${agent}-home-${stamp}.tar"
+  local ssh_tar="${backup_dir}/${agent}-ssh-${stamp}.tar"
+  local was_active=false
+  if systemctl --user is-active --quiet "$(service_name "${agent}")"; then
+    was_active=true
+  fi
+
+  # SQLite's WAL makes a copy of a running database unsafe; stop first.
+  if [[ "${was_active}" == true ]]; then
+    say "stopping ${agent} for a consistent copy"
+    systemctl --user stop "$(service_name "${agent}")"
+  fi
+  podman volume export --output "${home_tar}" "$(home_volume "${agent}")"
+  podman volume export --output "${ssh_tar}" "$(ssh_volume "${agent}")"
+  chmod 0600 "${home_tar}" "${ssh_tar}"
+  if [[ "${was_active}" == true ]]; then
+    systemctl --user start "$(service_name "${agent}")"
+    say "started ${agent} again"
+  fi
+  say "backed up ${agent}"
+  note "${home_tar}"
+  note "${ssh_tar}"
+  note "They hold the agent's API keys and memory: keep them private."
+}
+
+cmd_restore() {
+  local agent="${1:-}"
+  local home_tar="${2:-}"
+  local ssh_tar="${3:-}"
+  require_agent "${agent}"
+  [[ -r "${home_tar}" && -r "${ssh_tar}" ]] ||
+    fail "usage: sycamore-podman restore <agent> <home.tar> <ssh.tar>"
+
+  say "stopping ${agent}"
+  systemctl --user stop "$(service_name "${agent}")"
+  local volume
+  for volume in "$(home_volume "${agent}")" "$(ssh_volume "${agent}")"; do
+    if podman volume exists "${volume}"; then
+      podman volume rm "${volume}" >/dev/null
+    fi
+    podman volume create "${volume}" >/dev/null
+  done
+  podman volume import "$(home_volume "${agent}")" "${home_tar}"
+  podman volume import "$(ssh_volume "${agent}")" "${ssh_tar}"
+  systemctl --user start "$(service_name "${agent}")"
+  wait_until_ready "${agent}"
+  wait_for_socket "${agent}"
+  say "restored ${agent}"
+}
+
+cmd_remove() {
+  local agent="${1:-}"
+  local wants_data_deleted=false
+  [[ "${2:-}" == "--delete-data" ]] && wants_data_deleted=true
+  [[ -n "${agent}" ]] || fail "name the agent, e.g. sycamore-podman remove fern"
+  local has_quadlet=false
+  [[ -f "$(quadlet_file "${agent}")" ]] && has_quadlet=true
+  # A removed agent whose data was kept has only its state directory left.
+  [[ "${has_quadlet}" == true || -d "$(agent_state_dir "${agent}")" ]] ||
+    fail "there's no agent called ${agent} (sycamore-podman list)"
+
+  if [[ "${has_quadlet}" == true ]]; then
+    say "removing ${agent}"
+    systemctl --user stop "$(service_name "${agent}")" 2>/dev/null || true
+    rm -f "$(quadlet_file "${agent}")"
+    systemctl --user daemon-reload
+  fi
+
+  if [[ "${wants_data_deleted}" == true ]]; then
+    local volume
+    for volume in "$(home_volume "${agent}")" "$(ssh_volume "${agent}")"; do
+      if podman volume exists "${volume}"; then
+        podman volume rm "${volume}" >/dev/null
+      fi
+    done
+    rm -rf "$(agent_state_dir "${agent}")"
+    say "deleted ${agent}'s volumes and setup"
+  else
+    note "kept the volumes $(home_volume "${agent}") and $(ssh_volume "${agent}"), and $(agent_state_dir "${agent}")"
+    note "Back them up first if you want, then delete with: sycamore-podman remove ${agent} --delete-data"
+  fi
+  note "Your client config and known_hosts still mention ${agent}; tidy them if you like."
+}
+
+# ── Dispatch ──────────────────────────────────────────────────────────
+
+main() {
+  local command="${1:-}"
+  [[ $# -gt 0 ]] && shift
+  case "${command}" in
+    build) cmd_build "$@" ;;
+    create) cmd_create "$@" ;;
+    list) cmd_list ;;
+    start | stop | restart) cmd_service "${command}" "$@" ;;
+    status) cmd_status "$@" ;;
+    logs) cmd_logs "$@" ;;
+    doctor) cmd_doctor "$@" ;;
+    shell) cmd_shell "$@" ;;
+    upgrade) cmd_upgrade "$@" ;;
+    backup) cmd_backup "$@" ;;
+    restore) cmd_restore "$@" ;;
+    remove) cmd_remove "$@" ;;
+    "" | help | -h | --help) usage ;;
+    *) fail "unknown command: ${command} (sycamore-podman help)" ;;
+  esac
+}
+
+main "$@"

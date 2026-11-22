@@ -1,0 +1,103 @@
+{
+  "fixtures": [
+    {
+      "file": "plain.zip",
+      "type": "helper",
+      "slug": "conformance-plain",
+      "version": "1.0.0",
+      "zip_sha256": "sha256:96a704d1fa48b9108a951984697bc7d83b96a56e5cd9008c8e093a7dca9bfc60",
+      "content_hash": "sha256:6823cb7cfffe511ebab0a3be602b8f39d0f8a74bf850bacb6604cbb9e939b4f2",
+      "asset_sha256": "sha256:72b62a663d5f8f144c3db9280befe199c47ebb031692b6868a0aab75b84aef26",
+      "files": [
+        {
+          "path": "README.md",
+          "executable": false,
+          "sha256": "sha256:315dc213284bf0ee17d3bb1c4d2e80388c912b02c862e638e444e3b2e637d983",
+          "size": 81
+        },
+        {
+          "path": "bin/run",
+          "executable": true,
+          "sha256": "sha256:bfdeaeb08cffb6a36438bcd12dda25417e3cdd36f1e7e482a2849d539225288b",
+          "size": 21
+        },
+        {
+          "path": "component.json",
+          "executable": false,
+          "sha256": "sha256:b9dd32455310712da3e20f0f07cd6261894e33f1e6aa7f72b7ba7e3f3543ca8d",
+          "size": 170
+        }
+      ]
+    },
+    {
+      "file": "folders-reversed.zip",
+      "type": "helper",
+      "slug": "conformance-folders",
+      "version": "1.0.0",
+      "zip_sha256": "sha256:63d5304cd90757e4472f4b02235f1cca4cdcf13a8dd62e464b719a2b5728495f",
+      "content_hash": "sha256:6a796a239ec8902425958d24e954a82e44177b2fc35c19c746373c284bd46c65",
+      "asset_sha256": "sha256:2fe2615363ceef7a640d360ada2e6d1bd8ddb409193d2d971a1e09d873802dc5",
+      "files": [
+        {
+          "path": "README.md",
+          "executable": false,
+          "sha256": "sha256:351722354f64f803bf55e86b5c36a74c326de255be8c6d11fe21771de3f02657",
+          "size": 103
+        },
+        {
+          "path": "bin/run",
+          "executable": true,
+          "sha256": "sha256:5d5a3cb8a7de26e61de8be7dc80e78c149e676409e2d2e36a6db5b9ef125e922",
+          "size": 23
+        },
+        {
+          "path": "component.json",
+          "executable": false,
+          "sha256": "sha256:3a5f4d0fbe69726846ccec0ec2421a6ece1082afb8b4ff8e9ca34ebb68963325",
+          "size": 172
+        }
+      ]
+    },
+    {
+      "file": "nested.zip",
+      "type": "helper",
+      "slug": "conformance-nested",
+      "version": "1.0.0",
+      "zip_sha256": "sha256:55327db9c28a815b74e5518805282c8be46226a271229308429ad7c09b172647",
+      "content_hash": "sha256:59d63104d8b93a14ad339947e07a8f0809d1e2709ccbd970430121e7f57f266e",
+      "asset_sha256": "sha256:38bc8626c155b34e2a4fc7e48b5699f09a210287a54bc8ca7ce332f00922da2a",
+      "files": [
+        {
+          "path": "README.md",
+          "executable": false,
+          "sha256": "sha256:420170eb8ae5394f0d73bce2e9b3fab110b89b6f849a401df80aefef56147e71",
+          "size": 110
+        },
+        {
+          "path": "component.json",
+          "executable": false,
+          "sha256": "sha256:d2f8e5bee5ddf79340c630e9dd803952ed570a5bf80b4db8a47fdade6c6deec0",
+          "size": 175
+        },
+        {
+          "path": "lib/util/strings.sh",
+          "executable": false,
+          "sha256": "sha256:6d1f47b0031674af3fbe8cf63c8afbd2e808bfaabc7cbf07415fa55c0f3ddf14",
+          "size": 24
+        },
+        {
+          "path": "notes/windows.txt",
+          "executable": false,
+          "sha256": "sha256:e80d1f6f573da9c46a70859867e40103dc1ed9963fc26a68847e2b596b751380",
+          "size": 33
+        },
+        {
+          "path": "tools/check",
+          "executable": true,
+          "sha256": "sha256:2fc6f733a54705396166d6edd2bcd6905200f003ead11055f07d5107e20de362",
+          "size": 35
+        }
+      ]
+    }
+  ]
+}

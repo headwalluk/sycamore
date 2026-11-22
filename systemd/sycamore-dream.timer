@@ -1,0 +1,26 @@
+[Unit]
+Description=Sycamore — schedule periodic dream consolidation
+# The dream cycle is heavy (calls the consolidation LLM, rewrites
+# core.md, updates bios). Once a day in the small hours is the
+# default — local time, not UTC, so it lines up with the operator's
+# overnight window. Edit via a drop-in:
+#   ~/.config/systemd/user/sycamore-dream.timer.d/override.conf
+# (don't edit this file directly — `sycamore init` re-runs treat it
+# as skip-if-exists, but a future upgrade tool may overwrite it.)
+
+[Timer]
+# 03:00 every day, in the system's local time. Operators on a
+# different schedule can override OnCalendar via a drop-in.
+OnCalendar=*-*-* 03:00:00
+# If the host was off / suspended at 03:00, fire on next boot
+# instead of skipping the run.
+Persistent=true
+# Random jitter in the 0-300s range — protects against stampeding
+# if many Sycamore agents share an upstream LLM rate-limit window
+# (each agent picks its own offset). A single-host operator gets
+# unhurt by it; a multi-tenant deployment gets the spread.
+RandomizedDelaySec=300
+Unit=sycamore-dream.service
+
+[Install]
+WantedBy=timers.target

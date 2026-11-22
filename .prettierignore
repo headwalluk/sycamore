@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+*.sqlite
+package-lock.json
+
+# LLM prompt templates are content, not style: formatting can change what
+# the model is shown (prettier 3.9 indents a `<<<END>>>` marker after a list).
+src/memory/strategies/**/*.md

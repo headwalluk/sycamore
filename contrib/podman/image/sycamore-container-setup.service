@@ -1,0 +1,18 @@
+[Unit]
+Description=Sycamore: create this container's users, keys and linger
+Documentation=file:///usr/local/lib/node_modules/@headwall/sycamore/docs/podman.md
+# Users live in /etc/passwd, which is lost whenever the container is
+# replaced, so this runs on every boot. It must finish before logind starts
+# the agent's user manager (linger) and before sshd needs the host keys and
+# the people's accounts.
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-logind.service ssh.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/sycamore-podman/container-setup
+
+[Install]
+WantedBy=multi-user.target

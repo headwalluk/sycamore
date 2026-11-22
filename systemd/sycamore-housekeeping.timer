@@ -1,0 +1,26 @@
+[Unit]
+Description=Sycamore — schedule periodic bio housekeeping
+# The bio-tidy pass collapses contact bios that have accreted weeks of
+# `## Dream updates` sections into a single de-duplicated biography. It
+# runs just after the dream's window, in the small hours. It shares the
+# dream's lockfile, so if the dream is still running it waits rather than
+# overlapping. Edit via a drop-in:
+#   ~/.config/systemd/user/sycamore-housekeeping.timer.d/override.conf
+# (don't edit this file directly — `sycamore init` re-runs treat it as
+# skip-if-exists, but a future upgrade tool may overwrite it.)
+
+[Timer]
+# 03:30 every day, local time — half an hour after the dream's 03:00
+# default, so the dream has normally finished and released the lock.
+# If it hasn't, housekeeping waits for it (wait-then-run). Operators on a
+# different schedule can override OnCalendar via a drop-in.
+OnCalendar=*-*-* 03:30:00
+# If the host was off / suspended at 03:30, fire on next boot.
+Persistent=true
+# Random jitter (0-300s), matching the dream timer — spreads load across a
+# multi-agent deployment sharing an upstream LLM rate-limit window.
+RandomizedDelaySec=300
+Unit=sycamore-housekeeping.service
+
+[Install]
+WantedBy=timers.target
