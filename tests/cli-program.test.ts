@@ -215,6 +215,7 @@ describe("sycamore program create / update", () => {
       await run(["create", "--name", "x", "--prompt-file", promptPath, "--daydream"]);
       expect(process.exitCode).toBe(1);
       expect(errors.join("\n")).toContain("PROMPT_TOO_LARGE");
+      expect(errors.join("\n")).toContain(`This one is ${PROMPT_BYTE_CAP + 1} bytes.`);
       expect(await programCount()).toBe(0);
     });
 

@@ -10,6 +10,8 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { DAYDREAM_DEFAULTS, MONOLOGUE_DEFAULTS } from "../../constants.js";
 import { CHECK_STATUS, type CheckGroup, type CheckResult, type DoctorContext } from "../types.js";
@@ -29,9 +31,19 @@ const SQLITE_CLIENT = "better-sqlite3";
 const MONOLOGUE_MODE = "monologue";
 const DAYDREAM_SCHEDULE = "daydream";
 const ACTIVE_STATUS = "active";
-const REFLECTIONS_FIX =
-  "sycamore program create --name reflections --daydream --conversation-mode monologue " +
-  "--prompt-file <templates>/daydreams/daydream-reflect.md (docs/programs/monologue.md)";
+/** The bundled reflect prompt, three levels up from src/doctor/checks/ or dist/doctor/checks/. */
+const REFLECT_PROMPT_PATH = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../templates/daydreams/daydream-reflect.md",
+);
+
+/** The command that sets up a reflections program from the bundled prompt. */
+export function reflectionsFix(promptPath: string = REFLECT_PROMPT_PATH): string {
+  return (
+    "sycamore program create --name reflections --daydream --conversation-mode monologue " +
+    `--prompt-file ${promptPath}`
+  );
+}
 
 export type TimerState = "enabled" | "disabled" | "unknown";
 
@@ -214,7 +226,7 @@ export function monologueProgramResults(dbPath: string, inputs: MonologueInputs)
           status: CHECK_STATUS.warn,
           message:
             "the inner monologue is on, but no monologue program is active, so note_to_self notes are never read",
-          fix: REFLECTIONS_FIX,
+          fix: reflectionsFix(),
         },
       ];
     }

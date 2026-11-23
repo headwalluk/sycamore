@@ -245,8 +245,12 @@ function checkPrompt(prompt: string, tooLargeMessage: string): ProgramInputError
   if (prompt.trim().length === 0) {
     return { code: "EMPTY_PROMPT", message: "Program prompt cannot be empty." };
   }
-  if (Buffer.byteLength(prompt, "utf8") > PROMPT_BYTE_CAP) {
-    return { code: "PROMPT_TOO_LARGE", message: tooLargeMessage };
+  const promptBytes = Buffer.byteLength(prompt, "utf8");
+  if (promptBytes > PROMPT_BYTE_CAP) {
+    return {
+      code: "PROMPT_TOO_LARGE",
+      message: `${tooLargeMessage} (This one is ${promptBytes} bytes.)`,
+    };
   }
   return null;
 }

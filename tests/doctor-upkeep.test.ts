@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -9,6 +9,7 @@ import { leftoverPathResults, leftoverRowResults } from "../src/doctor/checks/le
 import {
   changeEventResults,
   monologueProgramResults,
+  reflectionsFix,
   staleLockResults,
   upkeepResults,
 } from "../src/doctor/checks/upkeep.js";
@@ -129,6 +130,16 @@ describe("monologueProgramResults", () => {
     expect(lines(monologueProgramResults(dbPath, allOn))).toEqual([
       "warn: the inner monologue is on, but no monologue program is active, so note_to_self notes are never read",
     ]);
+  });
+
+  it("suggests a reflections program whose prompt file exists, as a path to copy", () => {
+    const dbPath = programsDb([]);
+    const [result] = monologueProgramResults(dbPath, allOn);
+    expect(result?.fix).toBe(reflectionsFix());
+
+    const promptPath = /--prompt-file (\S+)$/.exec(result?.fix ?? "")?.[1] ?? "";
+    expect(promptPath).toMatch(/^\/.*templates\/daydreams\/daydream-reflect\.md$/);
+    expect(existsSync(promptPath)).toBe(true);
   });
 
   it("warns when the only monologue programs are daydreams and the daydream timer is off", () => {

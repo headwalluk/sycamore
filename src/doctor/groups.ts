@@ -3,6 +3,7 @@
  */
 
 import { attachmentsGroup } from "./checks/attachments.js";
+import { backupGroup } from "./checks/backup.js";
 import { configGroup } from "./checks/config.js";
 import { contextTocGroup } from "./checks/context-toc.js";
 import { databaseGroup } from "./checks/database.js";
@@ -24,6 +25,7 @@ export const DOCTOR_CHECK_GROUPS: readonly CheckGroup[] = [
   databaseGroup,
   identityGroup,
   upkeepGroup,
+  backupGroup,
   contextTocGroup,
   helpersGroup,
   tempfilesGroup,
