@@ -6,6 +6,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-11-23
+
 ### Security
 
 - **`web_fetch` checks every destination when it connects.** The internal-address check ran once, on the URL the agent asked for: a public page could redirect to `169.254.169.254` or a LAN address and the fetch followed, robots.txt followed its own redirects with no check at all, and the DNS lookup the check made wasn't the one the connection used, so a host could answer differently the second time. Fetches now go through `node:http`/`node:https` with a lookup that refuses any internal answer and hands the socket the address it checked, every redirect hop is checked again before connecting, and robots.txt is held to the page's own permission (and read up to 512 KiB). Sockets are no longer pooled, since a kept-alive connection skips the lookup. "Internal" now also covers CGNAT, multicast, reserved and documentation ranges, `.home.arpa` names, and IPv6 addresses that carry an internal IPv4 one (mapped in either spelling, NAT64, 6to4); a bracketed IPv6 literal is read correctly. A per-call `max_bytes` or `timeout_seconds` can lower the operator's limits but no longer raise them.
