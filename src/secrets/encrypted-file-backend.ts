@@ -256,7 +256,7 @@ export class EncryptedFileBackend implements SecretsBackend {
     } catch (err) {
       throw new Error(
         `EncryptedFileBackend: decryption failed for ${this.filePath}. ` +
-          `Most likely cause: SECRETS_PASSPHRASE does not match the passphrase used ` +
+          `Most likely cause: [secrets] passphrase does not match the passphrase used ` +
           `when this file was written. Underlying error: ${err instanceof Error ? err.message : String(err)}`,
         { cause: err },
       );

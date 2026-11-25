@@ -6,6 +6,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## [Unreleased]
 
+### Fixed
+
+- **Secrets messages point at `sycamore.toml`, not `.env`.** When the secrets store wasn't set up, `shell_exec`, `sycamore secret`, the startup warning and the startup banner all told operators to set `SECRETS_PASSPHRASE` in `.env`. Sycamore hasn't read `.env` since configuration moved to TOML, so following that advice did nothing. They now say to set `[secrets] passphrase` in `sycamore.toml`, as does the hint when the store won't decrypt.
+
 ## [1.0.2] - 2026-11-23
 
 ### Security

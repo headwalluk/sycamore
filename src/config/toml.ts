@@ -406,10 +406,8 @@ export interface TomlSecretsConfig {
    */
   file?: string;
   /**
-   * Master passphrase for the encrypted-file backend. Replaces the
-   * legacy `SECRETS_PASSPHRASE` env var (which still works as a
-   * fallback during the chunk-2 transition). The 0600 mode gate on
-   * `sycamore.toml` is what protects this value at rest.
+   * Master passphrase for the encrypted-file backend. The 0600 mode
+   * gate on `sycamore.toml` is what protects this value at rest.
    */
   passphrase?: string;
 }

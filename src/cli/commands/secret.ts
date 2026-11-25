@@ -40,8 +40,7 @@ async function getBackend(): Promise<SecretsBackend> {
   });
   if (!backend) {
     throw new Error(
-      "Secrets are not configured. Set SECRETS_PASSPHRASE in .env and optionally " +
-        "add a [secrets] block to sycamore.toml to enable.",
+      "Secrets are not configured. Set [secrets] passphrase in sycamore.toml to enable.",
     );
   }
   return backend;

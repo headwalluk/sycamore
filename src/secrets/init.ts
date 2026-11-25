@@ -32,7 +32,7 @@ import { EncryptedFileBackend } from "./encrypted-file-backend.js";
 export interface InitSecretsOptions {
   /** Parsed `[secrets]` TOML section. Defaulted to `{}` by the loader. */
   tomlSecrets: TomlSecretsConfig;
-  /** Value of `SECRETS_PASSPHRASE` from `config.secrets.passphrase`. */
+  /** Value of `[secrets] passphrase` from `config.secrets.passphrase`. */
   passphrase: string | undefined;
   /** Directory under which the default secrets file lives. */
   dataDir: string;
@@ -47,8 +47,8 @@ export interface InitSecretsOptions {
  *   Secret tools absent from the registry; no tools or CLI bootstrap
  *   will do anything useful. Fresh installs start here.
  * - `incomplete`: `[secrets]` is configured in TOML but
- *   `SECRETS_PASSPHRASE` is unset in `.env`. Half-configured — the
- *   operator likely meant to enable secrets but forgot the env side.
+ *   `[secrets] passphrase` is unset. Half-configured — the operator
+ *   likely meant to enable secrets but forgot the passphrase.
  *   Secret tools stay absent; banner shows this as a warning.
  * - `ready`: fully configured and the startup liveness probe
  *   decrypted the store successfully. Secret tools are registered
@@ -91,8 +91,8 @@ export async function initSecretsBackend(options: InitSecretsOptions): Promise<I
 
   if (!hasPassphrase) {
     log.warn(
-      "secrets backend configured but SECRETS_PASSPHRASE is unset — " +
-        "secret tools will not be available. Set SECRETS_PASSPHRASE in .env to enable.",
+      "secrets backend configured but [secrets] passphrase is unset — " +
+        "secret tools will not be available. Set it in sycamore.toml to enable.",
     );
     return { backend: null, status: { state: "incomplete" } };
   }

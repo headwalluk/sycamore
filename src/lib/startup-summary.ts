@@ -158,7 +158,7 @@ export function renderStartupSummary(input: StartupSummaryInput): string {
 
   // Secrets section — always shown so operators can see at a glance
   // whether the secrets tools are available or whether they've
-  // forgotten to set SECRETS_PASSPHRASE.
+  // forgotten to set [secrets] passphrase.
   lines.push("");
   lines.push("Secrets");
   switch (secrets.state) {
@@ -168,11 +168,11 @@ export function renderStartupSummary(input: StartupSummaryInput): string {
       break;
     case "incomplete":
       lines.push(`  state                incomplete`);
-      lines.push(`  hint                 [secrets] configured but SECRETS_PASSPHRASE unset`);
+      lines.push(`  hint                 [secrets] configured but passphrase unset`);
       break;
     case "not-configured":
       lines.push(`  state                not configured`);
-      lines.push(`  hint                 set SECRETS_PASSPHRASE in .env to enable`);
+      lines.push(`  hint                 set [secrets] passphrase in sycamore.toml to enable`);
       break;
   }
 

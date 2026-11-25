@@ -161,12 +161,12 @@ describe("renderStartupSummary", () => {
     const output = renderStartupSummary(
       makeInput({
         config: makeConfig({
-          db: { client: "pg", connection: "postgres://user:secret@host/db" },
+          db: { client: "pg", connection: "postgres://user:pg-fixture-password@host/db" },
         }),
       }),
     );
     expect(output).toContain("pg");
-    expect(output).not.toContain("secret");
+    expect(output).not.toContain("pg-fixture-password");
     expect(output).not.toContain("postgres://");
   });
 
@@ -332,7 +332,7 @@ describe("renderStartupSummary", () => {
     const output = renderStartupSummary(makeInput({ secrets: { state: "not-configured" } }));
     expect(output).toContain("Secrets");
     expect(output).toContain("not configured");
-    expect(output).toContain("SECRETS_PASSPHRASE");
+    expect(output).toContain("[secrets] passphrase");
   });
 
   it("shows 'incomplete' when [secrets] is configured but passphrase is missing", () => {

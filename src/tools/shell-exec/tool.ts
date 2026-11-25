@@ -392,7 +392,7 @@ export function createShellExecTool(
               code: "secrets_not_configured",
               message:
                 "shell_exec.secrets injection requested but no secrets backend is " +
-                "configured. Set SECRETS_PASSPHRASE in .env to enable.",
+                "configured. Set [secrets] passphrase in sycamore.toml to enable.",
             },
           };
         }
