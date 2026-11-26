@@ -79,6 +79,7 @@ import { hostTimezone } from "./daydream/window.js";
 import { loadAgentProfile } from "./profile/index.js";
 import { MEMORY_CATALOG, type LongTermCatalogConfig } from "./memory/long-term-catalog.js";
 import { createCatalogReadTool } from "./tools/catalog-read/tool.js";
+import { createFormOpenTool, type FormOpenToolDeps } from "./tools/form-open/tool.js";
 import { fileReadTool } from "./tools/file-read/tool.js";
 import { fileListTool } from "./tools/file-list.js";
 import { fileWriteTool } from "./tools/file-write/tool.js";
@@ -143,6 +144,7 @@ function buildToolRegistry(
   secretsBackend?: SecretsBackend | null,
   helpersRoot?: string,
   attachments?: Attachments,
+  forms?: FormOpenToolDeps,
 ): ToolRegistry {
   const registry = new ToolRegistry(config.env, safetyResolver);
   registry.register(calculateTool);
@@ -208,6 +210,12 @@ function buildToolRegistry(
     registry.registerAlwaysEnabled(
       createChatAttachTool({ db, policy: attachments.policy, paths: attachments.paths }),
     );
+  }
+  // form_open: only when [forms] enabled, the operator's opt-in. A chat turn
+  // offers it only when the client said it can show forms (see
+  // src/socket/server.ts), and the tool refuses anywhere else.
+  if (forms !== undefined) {
+    registry.registerAlwaysEnabled(createFormOpenTool(forms));
   }
   // Backup tools (M52): only when [backup] dir is set. That setting is the
   // operator's opt-in, so the tools are then always enabled: search and
@@ -621,6 +629,13 @@ async function main(): Promise<void> {
   // can take it as a constructor arg without forcing a layout shuffle.
   const consolidationModelAlias = toml.memory.consolidation?.model_alias ?? "fast";
   const attachments = await prepareAttachments(db, directories);
+  const formsDeps: FormOpenToolDeps | undefined = config.forms.enabled
+    ? {
+        expiryMinutes: config.forms.expiryMinutes,
+        helpersRoot: directories.helpers,
+        hasSecretStore: secretsBackend !== null,
+      }
+    : undefined;
   const registry = buildToolRegistry(
     toml.tools.enabled,
     toml.tools.web_fetch,
@@ -636,6 +651,7 @@ async function main(): Promise<void> {
     secretsBackend,
     directories.helpers,
     attachments,
+    formsDeps,
   );
   // Read the enabled-tool schemas LIVE from the registry on each request,
   // rather than snapshotting once at startup. This is what lets MCP tools that
@@ -665,6 +681,7 @@ async function main(): Promise<void> {
       ? { max_bytes: config.uploads.maxBytes, extensions: config.uploads.extensions }
       : undefined,
     attachments === undefined ? undefined : { max_bytes: attachments.policy.maxBytes },
+    config.forms.enabled ? { expiry_minutes: config.forms.expiryMinutes } : undefined,
   );
   const uploads = await prepareUploads(
     directories,
@@ -780,6 +797,13 @@ async function main(): Promise<void> {
       inboundMediaPaths,
       uploads,
       isAttachmentsEnabled: attachments !== undefined,
+      ...(config.forms.enabled && {
+        forms: {
+          expiryMinutes: config.forms.expiryMinutes,
+          secretsBackend: secretsBackend ?? null,
+          helpersRoot: directories.helpers,
+        },
+      }),
     },
     toml.chat.socket_group,
   );

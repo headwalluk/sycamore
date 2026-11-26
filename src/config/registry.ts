@@ -806,6 +806,19 @@ export const SETTINGS: readonly SettingDefinition[] = [
     },
   ),
 
+  // ── [forms] ────────────────────────────────────────────────────
+  setting(
+    "forms",
+    "enabled",
+    boolean,
+    "1.1.0",
+    "Whether the agent can open input forms in chat clients that show them.",
+    { default: "true" },
+  ),
+  setting("forms", "expiry_minutes", integer, "1.1.0", "How long a form waits for an answer.", {
+    default: "60",
+  }),
+
   // ── [attachments] ──────────────────────────────────────────────
   setting(
     "attachments",

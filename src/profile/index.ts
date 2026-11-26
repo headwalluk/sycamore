@@ -18,6 +18,7 @@ import {
   type ChatCapability,
   type WelcomeAgent,
   type WelcomeAgentAttachments,
+  type WelcomeAgentForms,
   type WelcomeAgentUploads,
 } from "../socket/types.js";
 import { loadAvatar, type LoadedAvatar } from "./avatar.js";
@@ -60,6 +61,7 @@ export function buildAgentProfile(
   avatar: LoadedAvatar | null,
   uploads?: WelcomeAgentUploads,
   attachments?: WelcomeAgentAttachments,
+  forms?: WelcomeAgentForms,
 ): AgentProfile {
   const capabilities: ChatCapability[] = [...BASE_CAPABILITIES];
   const agent: WelcomeAgent = {
@@ -90,6 +92,10 @@ export function buildAgentProfile(
     agent.attachments = { max_bytes: attachments.max_bytes };
     capabilities.push(CHAT_CAPABILITIES.attachments);
   }
+  if (forms !== undefined) {
+    agent.forms = { expiry_minutes: forms.expiry_minutes };
+    capabilities.push(CHAT_CAPABILITIES.forms);
+  }
 
   return { agent, avatar };
 }
@@ -97,7 +103,7 @@ export function buildAgentProfile(
 /**
  * Load the agent profile for this daemon run. `name` is the agent's POSIX
  * user. `uploads` is given when `[uploads]` is on (M55), `attachments` when
- * `[attachments]` is (M59). Throws if the configured avatar is missing or
+ * `[attachments]` is (M59), `forms` when `[forms]` is. Throws if the configured avatar is missing or
  * invalid, which should stop startup.
  */
 export async function loadAgentProfile(
@@ -105,7 +111,8 @@ export async function loadAgentProfile(
   settings: ProfileSettings,
   uploads?: WelcomeAgentUploads,
   attachments?: WelcomeAgentAttachments,
+  forms?: WelcomeAgentForms,
 ): Promise<AgentProfile> {
   const avatar = settings.avatarPath === undefined ? null : await loadAvatar(settings.avatarPath);
-  return buildAgentProfile(name, settings, avatar, uploads, attachments);
+  return buildAgentProfile(name, settings, avatar, uploads, attachments, forms);
 }

@@ -92,6 +92,8 @@ import peercred from "peercred";
 import { resolvePeerToPrincipal } from "../contacts/peer-resolve.js";
 import { findContactByPrincipal } from "../contacts/queries.js";
 import { loadDisplayHistory, listConversationsForContact } from "./conversation-history.js";
+import { SocketFormsHandler, type SocketForms } from "./forms-handler.js";
+import { FORM_OPEN_TOOL } from "../tools/form-open/tool.js";
 import { buildPeerIdentityBlock } from "../contacts/bio-loader.js";
 import type { AgentProfile } from "../profile/index.js";
 import { isMonologueConversation, MONOLOGUE_READ_ONLY_MESSAGE } from "../monologue/conversation.js";
@@ -233,6 +235,12 @@ export interface ChatSocketDeps {
    * absent, every fetch is refused.
    */
   isAttachmentsEnabled?: boolean;
+  /**
+   * Input forms. Set only when `[forms] enabled`; absent, `client_hello` is
+   * accepted but `form_request` and `form_submit` are refused, and no turn
+   * can open a form.
+   */
+  forms?: SocketForms;
 }
 
 export interface SocketUploads {
@@ -321,6 +329,7 @@ function refusedAttachmentId(line: string): string | undefined {
 const BUSY_CONNECTION_MESSAGE =
   "Too many requests are still running on this connection. Wait for some replies, then try again.";
 const BUSY_DAEMON_MESSAGE = "The agent is handling too many requests right now. Try again shortly.";
+const FORMS_OFF_MESSAGE = "This agent doesn't take forms.";
 
 const DREAM_OPERATOR_ONLY_MESSAGE =
   "Dreaming is operator-only: it runs memory consolidation for the whole agent. " +
@@ -401,6 +410,8 @@ export class ChatSocketServer {
   /** A timer per connection whose outbound backlog is over the soft limit. */
   private readonly stallTimers = new Map<Socket, NodeJS.Timeout>();
   private readonly limits: SocketAdmissionLimits;
+  /** Input forms; undefined when `[forms]` is off. */
+  private readonly forms: SocketFormsHandler | undefined;
 
   constructor(socketPath: string, deps: ChatSocketDeps, socketGroup?: string) {
     this.socketPath = socketPath;
@@ -409,6 +420,20 @@ export class ChatSocketServer {
     this.conversationGate = deps.conversationGate ?? new ConversationGate();
     this.backgroundWork = deps.backgroundWork ?? new WorkTracker("post-turn upkeep");
     this.limits = { ...SOCKET_ADMISSION_LIMITS, ...deps.admissionLimits };
+    this.forms =
+      deps.forms === undefined
+        ? undefined
+        : new SocketFormsHandler({
+            db: deps.db,
+            forms: deps.forms,
+            agentName: deps.agentProfile.agent.display_name ?? deps.agentProfile.agent.name,
+            send: (socket, message) => this.send(socket, message),
+            conversationTitle: (conversationId) => this.getConversationTitle(conversationId),
+            contactIdFor: async (principalId) =>
+              (await findContactByPrincipal(deps.db, principalId))?.id ?? null,
+            runResultTurn: (socket, principalId, conversationId, text, formNote) =>
+              this.handleChat(socket, principalId, text, conversationId, false, formNote),
+          });
   }
 
   /**
@@ -417,6 +442,7 @@ export class ChatSocketServer {
   async start(): Promise<void> {
     // Remove a stale socket from a previous crash, refusing a live one.
     await claimSocketPath(this.socketPath);
+    this.forms?.start();
 
     this.server = createServer((socket) => {
       this.handleConnection(socket);
@@ -475,6 +501,7 @@ export class ChatSocketServer {
    * Stop the socket server and clean up the socket file.
    */
   async stop(graceMs: number = 0): Promise<void> {
+    this.forms?.stop();
     const server = this.server;
     if (!server) return;
 
@@ -935,6 +962,26 @@ export class ChatSocketServer {
 
       case "attachment_fetch":
         await this.handleAttachmentFetch(socket, msg);
+        break;
+
+      case "client_hello":
+        this.forms?.hello(socket, msg);
+        break;
+
+      case "form_request":
+        if (this.forms === undefined) {
+          this.send(socket, { type: "error", message: FORMS_OFF_MESSAGE });
+        } else {
+          await this.forms.handleRequest(socket, principalId, msg);
+        }
+        break;
+
+      case "form_submit":
+        if (this.forms === undefined) {
+          this.send(socket, { type: "error", message: FORMS_OFF_MESSAGE, request_id: msg.form_id });
+        } else {
+          await this.forms.handleSubmit(socket, principalId, msg);
+        }
         break;
 
       default:
@@ -1597,6 +1644,7 @@ export class ChatSocketServer {
       });
       const conversation = await this.deps.db("conversations").where("id", convId).first("locale");
       const localeInfo = this.resolveLocaleInfo((conversation?.locale as string | null) ?? null);
+      const pendingForms = await this.forms?.pendingFor(socket, convId);
       this.send(socket, {
         type: "history_page",
         conversation_id: convId,
@@ -1605,6 +1653,7 @@ export class ChatSocketServer {
         messages: page.messages,
         has_more: page.hasMore,
         oldest_sequence: page.oldestSequence,
+        ...(pendingForms !== undefined && { pending_forms: pendingForms }),
       });
     } catch (err) {
       log.error("chat socket: failed to fetch history", err);
@@ -1859,12 +1908,21 @@ export class ChatSocketServer {
    * If the LLM returns tool_use blocks, execute them and loop until the
    * model produces an end_turn.
    */
+  /** The tools a chat turn on this connection offers: `form_open` only if it can show forms. */
+  private toolsFor(socket: Socket): CanonicalToolDef[] {
+    const canShowForms = this.forms?.canShowForms(socket) ?? false;
+    return this.deps
+      .getEnabledTools()
+      .filter((tool) => canShowForms || tool.name !== FORM_OPEN_TOOL);
+  }
+
   private async handleChat(
     socket: Socket,
     principalId: string,
     message: string,
     conversationId: string | undefined,
     isProgressRequested: boolean,
+    formNote?: string,
   ): Promise<void> {
     const startTime = Date.now();
 
@@ -1944,6 +2002,13 @@ export class ChatSocketServer {
               ? undefined
               : await buildWaitingFileNote(this.deps.db, convId, this.deps.uploads);
 
+          // Input forms: what a submitted form brought back, and any form
+          // that expired unanswered since the last turn here.
+          const expiredFormsNote = await this.forms?.expiredNoteFor(convId);
+          const combinedFormNote = [formNote, expiredFormsNote]
+            .filter((note): note is string => note !== undefined && note.length > 0)
+            .join("\n");
+
           // Render trigger and create in-flight turn.
           const trigger: HumanTrigger = {
             kind: "human",
@@ -1952,6 +2017,7 @@ export class ChatSocketServer {
               contentBlocks: attachResult.contentBlocks,
             }),
             ...(fileNote !== undefined && { fileNote }),
+            ...(combinedFormNote.length > 0 && { formNote: combinedFormNote }),
           };
           const userMessage = renderTriggerAsUserMessage(trigger);
           const { turnId, createdAt } = await createInflightTurn(this.deps.db, {
@@ -2024,7 +2090,7 @@ export class ChatSocketServer {
               userMessageSentAt: createdAt,
               target: resolved.target,
               modelAlias: alias,
-              tools: this.deps.getEnabledTools(),
+              tools: this.toolsFor(socket),
               maxTokens: resolved.params.maxTokens ?? this.deps.defaultMaxTokens,
               temperature: resolved.params.temperature,
               topP: resolved.params.topP,
@@ -2078,6 +2144,7 @@ export class ChatSocketServer {
                   locale: dispatchLocale,
                   modelModalities,
                   isSocketChat: true,
+                  canShowForms: this.forms?.canShowForms(socket) ?? false,
                 },
               },
             ));
@@ -2165,6 +2232,9 @@ export class ChatSocketServer {
             usage: totalUsage,
             elapsed_ms: elapsed,
           });
+
+          // Input forms: show any form this turn opened, after its reply.
+          await this.forms?.deliverOpenedSince(socket, convId, createdAt);
         },
         CHAT_LIMITS.MAX_WAITING_TURNS_PER_CONVERSATION,
       );

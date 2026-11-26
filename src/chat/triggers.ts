@@ -33,6 +33,12 @@ export interface HumanTrigger {
    * `src/uploads/note.ts`.
    */
   fileNote?: string;
+  /**
+   * Input forms: what a submitted form brought back, or that a form expired unanswered. Added by
+   * the daemon, kept apart from `text` like `fileNote`, so history and titling never show it.
+   * Never holds a secret's value. See `src/forms/note.ts`.
+   */
+  formNote?: string;
 }
 
 export interface CronTrigger {
@@ -104,10 +110,13 @@ export function renderTriggerAsUserMessage(trigger: Trigger): CanonicalMessage {
     case "human": {
       const hasBlocks = trigger.contentBlocks !== undefined && trigger.contentBlocks.length > 0;
       const hasFileNote = trigger.fileNote !== undefined && trigger.fileNote.length > 0;
-      if (!hasBlocks && !hasFileNote) return { role: "user", content: trigger.text };
+      const hasFormNote = trigger.formNote !== undefined && trigger.formNote.length > 0;
+      if (!hasBlocks && !hasFileNote && !hasFormNote)
+        return { role: "user", content: trigger.text };
 
       const content: ContentBlock[] = [{ type: "text", text: trigger.text }];
       if (hasBlocks) content.push(...(trigger.contentBlocks ?? []));
+      if (hasFormNote) content.push({ type: "text", text: trigger.formNote ?? "" });
       if (hasFileNote) content.push({ type: "text", text: trigger.fileNote ?? "" });
       return { role: "user", content };
     }

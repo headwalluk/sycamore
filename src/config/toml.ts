@@ -37,6 +37,7 @@ import {
   UPLOAD_LIMITS,
   UPLOAD_SCANNERS,
   ATTACHMENT_LIMITS,
+  FORMS_DEFAULTS,
   type LogLevel,
   type DbClient,
   type UploadScanner,
@@ -552,6 +553,17 @@ export interface TomlUploadsConfig {
  * registers the `chat_attach` tool and lists the `attachments` capability in
  * `welcome`.
  */
+/**
+ * `[forms]` — input forms. `enabled` registers `form_open` and lists the
+ * `forms` capability in `welcome`.
+ */
+export interface TomlFormsConfig {
+  /** Default `true`. */
+  enabled?: boolean;
+  /** How long a form waits for an answer, in minutes. Default `60`, at most a week. */
+  expiry_minutes?: number;
+}
+
 export interface TomlAttachmentsConfig {
   /** Default `false`. */
   enabled?: boolean;
@@ -737,6 +749,7 @@ export interface SycamoreTomlConfig {
   components: TomlComponentsConfig;
   uploads: TomlUploadsConfig;
   attachments: TomlAttachmentsConfig;
+  forms: TomlFormsConfig;
   context_toc: TomlContextTocConfig;
   http: TomlHttpConfig;
   database: TomlDatabaseConfig;
@@ -776,6 +789,7 @@ export const EMPTY_TOML_CONFIG: SycamoreTomlConfig = {
   components: {},
   uploads: {},
   attachments: {},
+  forms: {},
   context_toc: {},
   http: {},
   database: {},
@@ -812,7 +826,9 @@ function parseAliases(raw: Record<string, unknown> | undefined): AliasMap {
       if (typeof obj.top_p === "number") entry.topP = obj.top_p;
       if (typeof obj.max_tokens === "number") entry.maxTokens = obj.max_tokens;
       if (Array.isArray(obj.stop_sequences)) {
-        entry.stopSequences = obj.stop_sequences.filter((s): s is string => typeof s === "string");
+        entry.stopSequences = obj.stop_sequences.filter(
+          (sequence): sequence is string => typeof sequence === "string",
+        );
       }
       result[name] = entry;
     } else {
@@ -981,13 +997,13 @@ export function parseTomlConfig(raw: string): SycamoreTomlConfig {
     if (typeof rawCompression.model_alias === "string")
       compression.model_alias = rawCompression.model_alias;
     if (rawCompression.hot_buffer_size !== undefined) {
-      const v = rawCompression.hot_buffer_size;
-      if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+      const settingValue = rawCompression.hot_buffer_size;
+      if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
         throw new Error(
-          `[memory.compression] hot_buffer_size must be a non-negative integer, got ${String(v)}`,
+          `[memory.compression] hot_buffer_size must be a non-negative integer, got ${String(settingValue)}`,
         );
       }
-      compression.hot_buffer_size = v;
+      compression.hot_buffer_size = settingValue;
     }
   }
 
@@ -1010,50 +1026,57 @@ export function parseTomlConfig(raw: string): SycamoreTomlConfig {
   // threshold; max_size_kb continues to flow through the cast unchanged.
   const rawLongTerm = rawMemory.long_term as Record<string, unknown> | undefined;
   if (rawLongTerm?.max_daily_files !== undefined) {
-    const v = rawLongTerm.max_daily_files;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+    const settingValue = rawLongTerm.max_daily_files;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
       throw new Error(
-        `[memory.long_term].max_daily_files must be a positive integer, got ${String(v)}`,
+        `[memory.long_term].max_daily_files must be a positive integer, got ${String(settingValue)}`,
       );
     }
   }
   if (rawLongTerm?.decant_batch_size !== undefined) {
-    const v = rawLongTerm.decant_batch_size;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+    const settingValue = rawLongTerm.decant_batch_size;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
       throw new Error(
-        `[memory.long_term].decant_batch_size must be a positive integer, got ${String(v)}`,
+        `[memory.long_term].decant_batch_size must be a positive integer, got ${String(settingValue)}`,
       );
     }
   }
   if (rawLongTerm?.misc_promote_bullets !== undefined) {
-    const v = rawLongTerm.misc_promote_bullets;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+    const settingValue = rawLongTerm.misc_promote_bullets;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
       throw new Error(
-        `[memory.long_term].misc_promote_bullets must be a positive integer, got ${String(v)}`,
+        `[memory.long_term].misc_promote_bullets must be a positive integer, got ${String(settingValue)}`,
       );
     }
   }
   // Memory catalog knobs (M49). recent_dailies_days may be 0 (no dailies inline).
   for (const key of ["pin_budget_tokens", "topic_max_tokens"] as const) {
-    const v = rawLongTerm?.[key];
-    if (v !== undefined && (typeof v !== "number" || !Number.isInteger(v) || v < 1)) {
-      throw new Error(`[memory.long_term].${key} must be a positive integer, got ${String(v)}`);
+    const settingValue = rawLongTerm?.[key];
+    if (
+      settingValue !== undefined &&
+      (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1)
+    ) {
+      throw new Error(
+        `[memory.long_term].${key} must be a positive integer, got ${String(settingValue)}`,
+      );
     }
   }
   if (rawLongTerm?.recent_dailies_days !== undefined) {
-    const v = rawLongTerm.recent_dailies_days;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = rawLongTerm.recent_dailies_days;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[memory.long_term].recent_dailies_days must be a non-negative integer, got ${String(v)}`,
+        `[memory.long_term].recent_dailies_days must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
   }
 
   const rawCore = rawMemory.core as Record<string, unknown> | undefined;
   if (rawCore?.max_tokens !== undefined) {
-    const v = rawCore.max_tokens;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
-      throw new Error(`[memory.core].max_tokens must be a positive integer, got ${String(v)}`);
+    const settingValue = rawCore.max_tokens;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
+      throw new Error(
+        `[memory.core].max_tokens must be a positive integer, got ${String(settingValue)}`,
+      );
     }
   }
 
@@ -1172,6 +1195,7 @@ export function parseTomlConfig(raw: string): SycamoreTomlConfig {
   const components = parseComponentsConfig(parsed.components);
   const uploads = parseUploadsConfig(parsed.uploads);
   const attachments = parseAttachmentsConfig(parsed.attachments);
+  const forms = parseFormsConfig(parsed.forms);
   const contextToc = parseContextTocConfig(parsed.context_toc);
   const http = parseHttpConfig(parsed.http);
   const database = parseDatabaseConfig(parsed.database);
@@ -1202,6 +1226,7 @@ export function parseTomlConfig(raw: string): SycamoreTomlConfig {
     components,
     uploads,
     attachments,
+    forms,
     context_toc: contextToc,
     http,
     database,
@@ -1224,21 +1249,23 @@ function parseMcpConfig(raw: unknown): TomlMcpConfig {
   const result: TomlMcpConfig = { servers: [] };
 
   if (section.health_check_interval_seconds !== undefined) {
-    const v = section.health_check_interval_seconds;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 60) {
+    const settingValue = section.health_check_interval_seconds;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 60) {
       throw new Error(
-        `[mcp] health_check_interval_seconds must be an integer >= 60, got ${String(v)}`,
+        `[mcp] health_check_interval_seconds must be an integer >= 60, got ${String(settingValue)}`,
       );
     }
-    result.health_check_interval_seconds = v;
+    result.health_check_interval_seconds = settingValue;
   }
 
   if (section.request_timeout_seconds !== undefined) {
-    const v = section.request_timeout_seconds;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
-      throw new Error(`[mcp] request_timeout_seconds must be an integer >= 1, got ${String(v)}`);
+    const settingValue = section.request_timeout_seconds;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
+      throw new Error(
+        `[mcp] request_timeout_seconds must be an integer >= 1, got ${String(settingValue)}`,
+      );
     }
-    result.request_timeout_seconds = v;
+    result.request_timeout_seconds = settingValue;
   }
 
   if (section.servers !== undefined) {
@@ -1318,12 +1345,12 @@ function parseMonologueConfig(raw: unknown): TomlMonologueConfig {
     "max_pending_notes",
   ] as const;
   for (const key of positiveIntegerKeys) {
-    const v = section[key];
-    if (v === undefined) continue;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
-      throw new Error(`[monologue] ${key} must be a positive integer, got ${String(v)}`);
+    const settingValue = section[key];
+    if (settingValue === undefined) continue;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
+      throw new Error(`[monologue] ${key} must be a positive integer, got ${String(settingValue)}`);
     }
-    result[key] = v;
+    result[key] = settingValue;
   }
 
   return result;
@@ -1470,9 +1497,9 @@ function parseDaydreamConfig(raw: unknown): TomlDaydreamConfig {
 
   const positiveIntegerKeys = ["idle_minutes", "min_gap_minutes", "max_per_day"] as const;
   for (const key of positiveIntegerKeys) {
-    const v = section[key];
-    if (v === undefined) continue;
-    result[key] = parsePositiveInteger(v, `[daydream] ${key}`);
+    const settingValue = section[key];
+    if (settingValue === undefined) continue;
+    result[key] = parsePositiveInteger(settingValue, `[daydream] ${key}`);
   }
 
   if (section.window !== undefined) {
@@ -1505,11 +1532,13 @@ function parseActivityConfig(raw: unknown): TomlActivityConfig {
   }
 
   if (section.hook_timeout_ms !== undefined) {
-    const v = section.hook_timeout_ms;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
-      throw new Error(`[activity] hook_timeout_ms must be an integer >= 1, got ${String(v)}`);
+    const settingValue = section.hook_timeout_ms;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
+      throw new Error(
+        `[activity] hook_timeout_ms must be an integer >= 1, got ${String(settingValue)}`,
+      );
     }
-    result.hook_timeout_ms = v;
+    result.hook_timeout_ms = settingValue;
   }
 
   if (section.mqtt !== undefined) {
@@ -1529,11 +1558,11 @@ function parseActivityConfig(raw: unknown): TomlActivityConfig {
     }
 
     if (mqtt.qos !== undefined) {
-      const q = mqtt.qos;
-      if (q !== 0 && q !== 1 && q !== 2) {
-        throw new Error(`[activity.mqtt] qos must be 0, 1, or 2, got ${String(q)}`);
+      const qos = mqtt.qos;
+      if (qos !== 0 && qos !== 1 && qos !== 2) {
+        throw new Error(`[activity.mqtt] qos must be 0, 1, or 2, got ${String(qos)}`);
       }
-      out.qos = q;
+      out.qos = qos;
     }
 
     result.mqtt = out;
@@ -1551,19 +1580,23 @@ function parseVaultConfig(raw: unknown): TomlVaultConfig {
   const result: TomlVaultConfig = {};
 
   if (section.retention_days !== undefined) {
-    const v = section.retention_days;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
-      throw new Error(`[vault] retention_days must be a non-negative integer, got ${String(v)}`);
+    const settingValue = section.retention_days;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
+      throw new Error(
+        `[vault] retention_days must be a non-negative integer, got ${String(settingValue)}`,
+      );
     }
-    result.retention_days = v;
+    result.retention_days = settingValue;
   }
 
   if (section.min_keep !== undefined) {
-    const v = section.min_keep;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
-      throw new Error(`[vault] min_keep must be a non-negative integer, got ${String(v)}`);
+    const settingValue = section.min_keep;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
+      throw new Error(
+        `[vault] min_keep must be a non-negative integer, got ${String(settingValue)}`,
+      );
     }
-    result.min_keep = v;
+    result.min_keep = settingValue;
   }
 
   return result;
@@ -1594,35 +1627,46 @@ function parseHousekeepingConfig(raw: unknown): TomlHousekeepingConfig {
   }
 
   if (section.temperature !== undefined) {
-    const v = section.temperature;
-    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 2) {
-      throw new Error(`[housekeeping] temperature must be a number in [0, 2], got ${String(v)}`);
+    const settingValue = section.temperature;
+    if (
+      typeof settingValue !== "number" ||
+      !Number.isFinite(settingValue) ||
+      settingValue < 0 ||
+      settingValue > 2
+    ) {
+      throw new Error(
+        `[housekeeping] temperature must be a number in [0, 2], got ${String(settingValue)}`,
+      );
     }
-    result.temperature = v;
+    result.temperature = settingValue;
   }
 
   if (section.max_tokens !== undefined) {
-    const v = section.max_tokens;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
-      throw new Error(`[housekeeping] max_tokens must be a positive integer, got ${String(v)}`);
+    const settingValue = section.max_tokens;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
+      throw new Error(
+        `[housekeeping] max_tokens must be a positive integer, got ${String(settingValue)}`,
+      );
     }
-    result.max_tokens = v;
+    result.max_tokens = settingValue;
   }
 
   if (section.min_dream_sections !== undefined) {
-    const v = section.min_dream_sections;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.min_dream_sections;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] min_dream_sections must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] min_dream_sections must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.min_dream_sections = v;
+    result.min_dream_sections = settingValue;
   }
 
   if (section.targets !== undefined) {
-    const v = section.targets;
-    if (!Array.isArray(v) || v.some((t) => typeof t !== "string")) {
-      throw new Error(`[housekeeping] targets must be an array of strings, got ${String(v)}`);
+    const settingValue = section.targets;
+    if (!Array.isArray(settingValue) || settingValue.some((target) => typeof target !== "string")) {
+      throw new Error(
+        `[housekeeping] targets must be an array of strings, got ${String(settingValue)}`,
+      );
     }
     const known = [
       "bios",
@@ -1637,104 +1681,104 @@ function parseHousekeepingConfig(raw: unknown): TomlHousekeepingConfig {
       BACKUP_DEFAULTS.HOUSEKEEPING_TARGET,
       COMPONENTS_DEFAULTS.HOUSEKEEPING_TARGET,
     ];
-    for (const t of v as string[]) {
-      if (!known.includes(t)) {
+    for (const target of settingValue as string[]) {
+      if (!known.includes(target)) {
         throw new Error(
-          `[housekeeping] targets contains unknown domain "${t}" (known: ${known.join(", ")})`,
+          `[housekeeping] targets contains unknown domain "${target}" (known: ${known.join(", ")})`,
         );
       }
     }
-    result.targets = v as string[];
+    result.targets = settingValue as string[];
   }
 
   if (section.ephemeral_conversation_retention_days !== undefined) {
-    const v = section.ephemeral_conversation_retention_days;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.ephemeral_conversation_retention_days;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] ephemeral_conversation_retention_days must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] ephemeral_conversation_retention_days must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.ephemeral_conversation_retention_days = v;
+    result.ephemeral_conversation_retention_days = settingValue;
   }
 
   if (section.monologue_retention_days !== undefined) {
-    const v = section.monologue_retention_days;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.monologue_retention_days;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] monologue_retention_days must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] monologue_retention_days must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.monologue_retention_days = v;
+    result.monologue_retention_days = settingValue;
   }
 
   if (section.self_notes_retention_days !== undefined) {
-    const v = section.self_notes_retention_days;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.self_notes_retention_days;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] self_notes_retention_days must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] self_notes_retention_days must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.self_notes_retention_days = v;
+    result.self_notes_retention_days = settingValue;
   }
 
   if (section.terminal_program_retention_days !== undefined) {
-    const v = section.terminal_program_retention_days;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.terminal_program_retention_days;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] terminal_program_retention_days must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] terminal_program_retention_days must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.terminal_program_retention_days = v;
+    result.terminal_program_retention_days = settingValue;
   }
 
   if (section.shell_output_retention_hours !== undefined) {
-    const v = section.shell_output_retention_hours;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.shell_output_retention_hours;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] shell_output_retention_hours must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] shell_output_retention_hours must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.shell_output_retention_hours = v;
+    result.shell_output_retention_hours = settingValue;
   }
 
   if (section.capture_retention_hours !== undefined) {
-    const v = section.capture_retention_hours;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.capture_retention_hours;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] capture_retention_hours must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] capture_retention_hours must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.capture_retention_hours = v;
+    result.capture_retention_hours = settingValue;
   }
 
   if (section.tempfiles_retention_hours !== undefined) {
-    const v = section.tempfiles_retention_hours;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.tempfiles_retention_hours;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] tempfiles_retention_hours must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] tempfiles_retention_hours must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.tempfiles_retention_hours = v;
+    result.tempfiles_retention_hours = settingValue;
   }
 
   if (section.core_min_growth_tokens !== undefined) {
-    const v = section.core_min_growth_tokens;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    const settingValue = section.core_min_growth_tokens;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 0) {
       throw new Error(
-        `[housekeeping] core_min_growth_tokens must be a non-negative integer, got ${String(v)}`,
+        `[housekeeping] core_min_growth_tokens must be a non-negative integer, got ${String(settingValue)}`,
       );
     }
-    result.core_min_growth_tokens = v;
+    result.core_min_growth_tokens = settingValue;
   }
 
   if (section.rollup_max_tokens !== undefined) {
-    const v = section.rollup_max_tokens;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+    const settingValue = section.rollup_max_tokens;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
       throw new Error(
-        `[housekeeping] rollup_max_tokens must be a positive integer, got ${String(v)}`,
+        `[housekeeping] rollup_max_tokens must be a positive integer, got ${String(settingValue)}`,
       );
     }
-    result.rollup_max_tokens = v;
+    result.rollup_max_tokens = settingValue;
   }
 
   return result;
@@ -1908,11 +1952,13 @@ function parseComponentsConfig(raw: unknown): TomlComponentsConfig {
   const result: TomlComponentsConfig = {};
 
   if (section.cache_keep !== undefined) {
-    const v = section.cache_keep;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
-      throw new Error(`[components] cache_keep must be a positive integer, got ${String(v)}`);
+    const settingValue = section.cache_keep;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
+      throw new Error(
+        `[components] cache_keep must be a positive integer, got ${String(settingValue)}`,
+      );
     }
-    result.cache_keep = v;
+    result.cache_keep = settingValue;
   }
 
   return result;
@@ -2006,6 +2052,40 @@ function parseUploadsConfig(raw: unknown): TomlUploadsConfig {
     );
   }
 
+  return result;
+}
+
+const FORMS_KEYS = ["enabled", "expiry_minutes"];
+
+/** Parse and validate `[forms]`. Unknown keys are rejected. */
+function parseFormsConfig(raw: unknown): TomlFormsConfig {
+  if (raw === undefined) return {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error(`[forms] must be a table, got ${typeof raw}`);
+  }
+  const section = raw as Record<string, unknown>;
+  const unknownKeys = Object.keys(section).filter((key) => !FORMS_KEYS.includes(key));
+  if (unknownKeys.length > 0) {
+    throw new Error(
+      `[forms] has unknown key(s): ${unknownKeys.join(", ")}. Expected: ${FORMS_KEYS.join(", ")}`,
+    );
+  }
+  const result: TomlFormsConfig = {};
+  if (section.enabled !== undefined) {
+    if (typeof section.enabled !== "boolean") {
+      throw new Error(`[forms] enabled must be a boolean, got ${typeof section.enabled}`);
+    }
+    result.enabled = section.enabled;
+  }
+  if (section.expiry_minutes !== undefined) {
+    const minutes = parsePositiveInteger(section.expiry_minutes, "[forms] expiry_minutes");
+    if (minutes > FORMS_DEFAULTS.EXPIRY_MINUTES_CEILING) {
+      throw new Error(
+        `[forms] expiry_minutes must be at most ${FORMS_DEFAULTS.EXPIRY_MINUTES_CEILING} (a week), got ${minutes}`,
+      );
+    }
+    result.expiry_minutes = minutes;
+  }
   return result;
 }
 
@@ -2114,11 +2194,13 @@ function parseBackupConfig(raw: unknown): TomlBackupConfig {
   }
 
   if (section.snapshot_max_days !== undefined) {
-    const v = section.snapshot_max_days;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
-      throw new Error(`[backup] snapshot_max_days must be a positive integer, got ${String(v)}`);
+    const settingValue = section.snapshot_max_days;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
+      throw new Error(
+        `[backup] snapshot_max_days must be a positive integer, got ${String(settingValue)}`,
+      );
     }
-    result.snapshot_max_days = v;
+    result.snapshot_max_days = settingValue;
   }
 
   return result;
@@ -2229,21 +2311,23 @@ function parseContextTocConfig(raw: unknown): TomlContextTocConfig {
   const result: TomlContextTocConfig = {};
 
   if (section.dirs !== undefined) {
-    const v = section.dirs;
-    if (!Array.isArray(v) || v.some((d) => typeof d !== "string")) {
-      throw new Error(`[context_toc] dirs must be an array of strings, got ${String(v)}`);
+    const settingValue = section.dirs;
+    if (!Array.isArray(settingValue) || settingValue.some((dir) => typeof dir !== "string")) {
+      throw new Error(
+        `[context_toc] dirs must be an array of strings, got ${String(settingValue)}`,
+      );
     }
-    result.dirs = v as string[];
+    result.dirs = settingValue as string[];
   }
 
   if (section.max_tokens_per_toc !== undefined) {
-    const v = section.max_tokens_per_toc;
-    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+    const settingValue = section.max_tokens_per_toc;
+    if (typeof settingValue !== "number" || !Number.isInteger(settingValue) || settingValue < 1) {
       throw new Error(
-        `[context_toc] max_tokens_per_toc must be a positive integer, got ${String(v)}`,
+        `[context_toc] max_tokens_per_toc must be a positive integer, got ${String(settingValue)}`,
       );
     }
-    result.max_tokens_per_toc = v;
+    result.max_tokens_per_toc = settingValue;
   }
 
   return result;

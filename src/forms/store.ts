@@ -203,3 +203,13 @@ export async function takeUntoldExpiredForms(
   }
   return told;
 }
+
+/**
+ * Put a submitted form back to pending, when saving its secrets failed after the answer was
+ * recorded, so the person can try again.
+ */
+export async function reopenForm(db: Knex, formId: string): Promise<void> {
+  await db(TABLE)
+    .where({ id: formId, status: FORM_STATUS.submitted })
+    .update({ status: FORM_STATUS.pending, answered_at: null, result: null });
+}

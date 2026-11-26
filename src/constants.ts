@@ -516,6 +516,16 @@ export const EVENT_LIMITS = {
  * `chat_attach`, and the client fetches it on demand. `[attachments] enabled`
  * is the switch.
  */
+/** `[forms]`: input forms the agent opens in chat. */
+export const FORMS_DEFAULTS = {
+  /** On: the tool is offered only to clients that said they can show forms. */
+  ENABLED: true,
+  /** How long a form waits for an answer. */
+  EXPIRY_MINUTES: 60,
+  /** The longest an operator can make a form wait: a week. */
+  EXPIRY_MINUTES_CEILING: 7 * 24 * 60,
+} as const;
+
 export const ATTACHMENTS_DEFAULTS = {
   /** Off until the operator turns it on. */
   ENABLED: false,

@@ -6,6 +6,7 @@
  * unions on the `type` field.
  */
 
+import type { FormDefinition } from "../forms/definition.js";
 import type { ContentBlock, CanonicalUsage } from "../providers/types.js";
 import type { AvatarMime } from "../profile/avatar.js";
 import type { CloseMemoryMode } from "../chat/conversation-close.js";
@@ -54,6 +55,12 @@ export const CHAT_CAPABILITIES = {
    * `[attachments] enabled`; `welcome.agent.attachments` then carries the limit.
    */
   attachments: "attachments",
+  /**
+   * Input forms: `client_hello`, `form` / `form_submit` / `form_status`, `form_request`, and
+   * `pending_forms` on `history_page`. Listed only when `[forms] enabled`;
+   * `welcome.agent.forms` then carries the expiry.
+   */
+  forms: "forms",
 } as const;
 
 export type ChatCapability = (typeof CHAT_CAPABILITIES)[keyof typeof CHAT_CAPABILITIES];
@@ -241,7 +248,38 @@ export type ClientMessage =
   | ConversationsMessage
   | AvatarMessage
   | UploadMessage
-  | AttachmentFetchMessage;
+  | AttachmentFetchMessage
+  | ClientHelloMessage
+  | FormRequestMessage
+  | FormSubmitMessage;
+
+/**
+ * What the client can do, sent once after `welcome`. Names the daemon doesn't know are ignored.
+ * `forms` lets the agent's turns on this connection open forms.
+ */
+export interface ClientHelloMessage {
+  type: "client_hello";
+  capabilities: string[];
+}
+
+/** The person asks to open one of a helper's forms (`/setup <helper> …`); no model involved. */
+export interface FormRequestMessage {
+  type: "form_request";
+  conversation_id: string;
+  helper: string;
+  /** Omit for the helper's only form. */
+  form?: string;
+  params?: Record<string, string>;
+}
+
+/** The person's answer to a `form`. `values` only with `ok`. */
+export interface FormSubmitMessage {
+  type: "form_submit";
+  conversation_id: string;
+  form_id: string;
+  result: "ok" | "cancelled";
+  values?: Record<string, string | number | boolean>;
+}
 
 // ── Server → Client ──────────────────────────────────────────────
 
@@ -276,6 +314,12 @@ export interface WelcomeAgent {
   uploads?: WelcomeAgentUploads;
   /** The attachment limit (M59). Present only when the `attachments` capability is. */
   attachments?: WelcomeAgentAttachments;
+  /** How long a form waits for an answer. Present only when the `forms` capability is. */
+  forms?: WelcomeAgentForms;
+}
+
+export interface WelcomeAgentForms {
+  expiry_minutes: number;
 }
 
 /** The largest `attachment_data` a client may receive (M59). */
@@ -370,6 +414,48 @@ export interface ErrorMessage {
    * fetching several files at once can tell which one failed.
    */
   attachment_id?: string;
+  /** Set when the error answers a `form_submit` or `form_request`: the form it's about. */
+  request_id?: string;
+}
+
+/** Who asked for a form, written by the daemon, never by the agent. */
+export interface FormAskedBy {
+  agent_name: string;
+  conversation_title: string | null;
+  /** Set for a helper's own form. */
+  helper?: string;
+}
+
+/** A form to show the person, sent after the turn that opened it (or in reply to `form_request`). */
+export interface FormMessage {
+  type: "form";
+  form_id: string;
+  conversation_id: string;
+  /** UTC ISO. */
+  expires_at: string;
+  definition: FormDefinition;
+  asked_by: FormAskedBy;
+  /** Secret fields only: field name → the daemon's line saying where the value goes. */
+  destinations: Record<string, string>;
+}
+
+export const FORM_REPLY_STATUS = {
+  submitted: "submitted",
+  cancelled: "cancelled",
+  expired: "expired",
+  alreadyAnswered: "already_answered",
+  invalid: "invalid",
+} as const;
+export type FormReplyStatus = (typeof FORM_REPLY_STATUS)[keyof typeof FORM_REPLY_STATUS];
+
+/** The outcome of a `form_submit`, or an unprompted note that a shown form expired. */
+export interface FormStatusMessage {
+  type: "form_status";
+  form_id: string;
+  conversation_id: string;
+  status: FormReplyStatus;
+  /** With `invalid`: field name → what's wrong. The form stays open. */
+  errors?: Record<string, string>;
 }
 
 export interface PongMessage {
@@ -542,6 +628,8 @@ export interface HistoryPageMessage {
   has_more: boolean;
   /** Smallest turn sequence in this page — the next-older-page cursor; null if empty. */
   oldest_sequence: number | null;
+  /** Forms waiting for an answer in this conversation, for a client that declared `forms`. */
+  pending_forms?: FormMessage[];
 }
 
 /** A conversation as shown in a client's list / switcher. */
@@ -626,4 +714,6 @@ export type ServerMessage =
   | ConversationsListMessage
   | AvatarImageMessage
   | UploadSavedMessage
-  | AttachmentDataMessage;
+  | AttachmentDataMessage
+  | FormMessage
+  | FormStatusMessage;

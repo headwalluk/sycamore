@@ -45,6 +45,7 @@ import {
   MESSAGE_TIME_DEFAULTS,
   MONOLOGUE_DEFAULTS,
   DAYDREAM_DEFAULTS,
+  FORMS_DEFAULTS,
   UPLOADS_DEFAULTS,
   VAULT_DEFAULTS,
   type DbClient,
@@ -254,6 +255,11 @@ export interface SycamoreConfig {
     maxPerConversation: number;
     extensions: string[];
   };
+  /** `[forms]`: input forms the agent opens in chat. */
+  forms: {
+    enabled: boolean;
+    expiryMinutes: number;
+  };
   startupSummary: boolean;
   /**
    * Host OS locale parsed from `process.env.LANG` (e.g. `"en_GB.UTF-8"` →
@@ -420,6 +426,10 @@ export const config: SycamoreConfig = {
     maxPerConversation:
       toml.attachments.max_per_conversation ?? ATTACHMENTS_DEFAULTS.MAX_PER_CONVERSATION,
     extensions: toml.attachments.extensions ?? [...ATTACHMENTS_DEFAULTS.EXTENSIONS],
+  },
+  forms: {
+    enabled: toml.forms.enabled ?? FORMS_DEFAULTS.ENABLED,
+    expiryMinutes: toml.forms.expiry_minutes ?? FORMS_DEFAULTS.EXPIRY_MINUTES,
   },
   startupSummary,
   hostLocale: parseLangString(process.env.LANG),

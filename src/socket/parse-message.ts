@@ -20,7 +20,8 @@ export type ParsedClientMessage =
   { ok: true; message: ClientMessage } | { ok: false; error: string };
 
 /** The kind of value an optional or required field must hold. */
-type FieldKind = "string" | "number" | "boolean";
+/** `list` is a list of strings; `object` a plain JSON object. */
+type FieldKind = "string" | "number" | "boolean" | "list" | "object";
 
 interface FieldRule {
   kind: FieldKind;
@@ -63,6 +64,19 @@ const MESSAGE_FIELDS: Record<ClientMessage["type"], Record<string, FieldRule>> =
   avatar: {},
   upload: { conversation_id: { kind: "string", isRequired: false } },
   attachment_fetch: { conversation_id: { kind: "string", isRequired: false } },
+  client_hello: { capabilities: { kind: "list", isRequired: true } },
+  form_request: {
+    conversation_id: { kind: "string", isRequired: true },
+    helper: { kind: "string", isRequired: true },
+    form: { kind: "string", isRequired: false },
+    params: { kind: "object", isRequired: false },
+  },
+  form_submit: {
+    conversation_id: { kind: "string", isRequired: true },
+    form_id: { kind: "string", isRequired: true },
+    result: { kind: "string", isRequired: true },
+    values: { kind: "object", isRequired: false },
+  },
 };
 
 function isKnownType(value: string): value is ClientMessage["type"] {
@@ -74,8 +88,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function hasKind(value: unknown, kind: FieldKind): boolean {
-  if (kind === "number") return typeof value === "number" && Number.isFinite(value);
-  return typeof value === kind;
+  let isKind: boolean;
+  if (kind === "number") {
+    isKind = typeof value === "number" && Number.isFinite(value);
+  } else if (kind === "list") {
+    isKind = Array.isArray(value) && value.every((item) => typeof item === "string");
+  } else if (kind === "object") {
+    isKind = typeof value === "object" && value !== null && !Array.isArray(value);
+  } else {
+    isKind = typeof value === kind;
+  }
+  return isKind;
 }
 
 /**

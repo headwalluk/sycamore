@@ -412,6 +412,15 @@ dir = "~/backups"
 # json, pdf, zip.
 # extensions = ["png", "jpg", "jpeg", "webp", "gif", "xlsx", "ods", "csv", "md", "txt", "json", "pdf", "zip"]
 
+# [forms]
+# Input forms. The agent can open a form in chat (form_open) to ask for
+# details, and a person can open a helper's setup form with /setup. A secret
+# field goes straight into the secret store; the agent only learns it was
+# stored. Only offered to chat clients that say they can show forms.
+# enabled = true
+# How long a form waits for an answer, in minutes. At most 10080 (a week).
+# expiry_minutes = 60
+
 # [context_toc]
 # TOC context blocks (M45). For each directory listed here that contains a
 # TOC.md, Sycamore injects that file as a system block so the agent knows the

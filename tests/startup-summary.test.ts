@@ -92,6 +92,7 @@ function makeConfig(overrides: Partial<SycamoreConfig> = {}): SycamoreConfig {
       maxPerConversation: 50,
       extensions: ["png"],
     },
+    forms: { enabled: true, expiryMinutes: 60 },
     startupSummary: true,
     hostLocale: undefined,
     ...overrides,

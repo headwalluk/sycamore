@@ -142,6 +142,9 @@ enabled = false
 tempfiles_retention_hours = 24
 [chat]
 operators = []
+[forms]
+enabled = true
+expiry_minutes = 60
 `),
       DEFAULT_OPTIONS,
       "0.65.0",

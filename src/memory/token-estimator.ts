@@ -98,6 +98,7 @@ export async function estimateConversationTokens(
         prompt?: string;
         contentBlocks?: ContentBlock[];
         fileNote?: string;
+        formNote?: string;
       };
       if (trigger.text) {
         turnTokens += estimateTokens(trigger.text);
@@ -105,6 +106,10 @@ export async function estimateConversationTokens(
       // M55: the waiting-file note is replayed with the message.
       if (trigger.fileNote) {
         turnTokens += estimateTokens(trigger.fileNote);
+      }
+      // Input forms: the form note is replayed with the message, like the file note.
+      if (trigger.formNote) {
+        turnTokens += estimateTokens(trigger.formNote);
       }
       // A program trigger's prompt (M50: the inner monologue's prompt plus
       // its notes) is replayed in a monologue's history, so it counts.

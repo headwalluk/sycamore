@@ -151,6 +151,12 @@ export interface ToolContext {
    */
   isSocketChat?: boolean;
   /**
+   * True only for a chat-socket turn whose connection said, in
+   * `client_hello`, that it can show forms. `form_open` refuses otherwise:
+   * nobody would see the form.
+   */
+  canShowForms?: boolean;
+  /**
    * Input modalities the resolved target model accepts, looked up
    * from the catalogue at dispatch time. Consumed by tools that emit
    * non-text content (image bytes, audio, etc.) so they can refuse
