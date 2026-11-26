@@ -1,3 +1,9 @@
+---
+title: Email send: msmtp
+summary: "Sending mail through msmtp, a minimal SMTP client, wrapped by an email-send helper: installing it, the relay config, and the agent's side. Sycamore has no mail code of its own."
+updated: 2026-11-26
+---
+
 # Email send: msmtp
 
 Sycamore has no mail code of its own. The agent sends mail through a helper
@@ -7,7 +13,7 @@ Markdown bodies and attachments. Sycamore doesn't ship it. If your agents use
 sycamore-hub, install it with `sycamore components install email-send` (see
 [components.md](../components.md)); otherwise build your own in
 `~/helpers/email-send/`, as the
-[email-send walkthrough](../../walkthroughs/email-send.md) shows.
+email-send walkthrough on the Sycamore website (<https://sycamore-ai.net/>) shows.
 
 ```
 outbound:   agent → email-send helper → msmtp → provider SMTP relay

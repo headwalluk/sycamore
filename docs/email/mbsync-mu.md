@@ -1,3 +1,9 @@
+---
+title: Email receive: mbsync + mu
+summary: "Receiving mail: mbsync copies IMAP to ~/Maildir on a timer and mu indexes it for a helper to read. Installing and configuring both, and how mail reaches the agent as untrusted content, never as a chat."
+updated: 2026-11-26
+---
+
 # Email receive: mbsync + mu
 
 Sycamore doesn't ship an in-process mail stack. Instead it rides on standard
@@ -188,4 +194,4 @@ helper. Sycamore doesn't ship one. If your agents use sycamore-hub, the
 `email-maildir` helper is published there. It wraps `mu`, and `sycamore
 components info email-maildir` shows what else it needs (see [components.md](../components.md)).
 Otherwise build your own `email-receive` helper that wraps `mu`, as the
-[email-receive walkthrough](../../walkthroughs/email-receive.md) shows.
+email-receive walkthrough on the Sycamore website (<https://sycamore-ai.net/>) shows.

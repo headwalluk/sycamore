@@ -1,3 +1,9 @@
+---
+title: Email: Himalaya (draft)
+summary: "Draft, not tested end to end: Himalaya as a single-tool alternative to mbsync, msmtp and mu for sending and receiving."
+updated: 2026-11-26
+---
+
 # Email: Himalaya
 
 > **Draft**: this walkthrough hasn't been tested end-to-end. Treat it as a

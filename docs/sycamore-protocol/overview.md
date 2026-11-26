@@ -12,7 +12,7 @@ The protocol is the API. There is no parallel HTTP surface for chat. Everything 
 - **Encoding:** UTF-8 throughout. No BOM. Object keys and string values are JSON-standard.
 - **Auth:** `SO_PEERCRED` on the connecting socket → POSIX uid → contact-table lookup → resolved principal. No tokens, no challenge/response.
 - **Versioning:** A monotonic `protocol_version` integer in `welcome`, currently **3**, plus from protocol 3 a list of named `capabilities` in `welcome.agent`. Gate optional features on `capabilities`, and stay permissive about unknown message kinds and unknown fields. See [_Versioning and capabilities_](#versioning-and-capabilities) below.
-- **Slash commands:** Pure client-side UX. The server has no notion of `/info` or `/dream`. It speaks fifteen typed client message kinds (see [client-messages.md](./client-messages.md)). Each client decides what slash-command vocabulary to expose to the operator and maps it locally to the right message.
+- **Slash commands:** Pure client-side UX. The server has no notion of `/info` or `/dream`. It speaks seventeen typed client message kinds (see [client-messages.md](./client-messages.md)). Each client decides what slash-command vocabulary to expose to the operator and maps it locally to the right message.
 
 ## Discovery: finding the socket
 

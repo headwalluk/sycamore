@@ -1,7 +1,7 @@
 ---
 title: Configuration reference (sycamore.toml)
 summary: The complete operator-facing guide to sycamore.toml: what each section is for, when you'd change it, and the gotchas. Exact defaults live in the shipped templates/sycamore-sample.toml, which seeds your sycamore.toml on first start; this explains them.
-updated: 2026-10-14
+updated: 2026-11-26
 ---
 
 # Configuration reference: `sycamore.toml`

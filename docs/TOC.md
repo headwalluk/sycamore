@@ -1,7 +1,7 @@
 ---
 title: Sycamore documentation
 summary: The bundled operator + agent documentation: installation, the full sycamore.toml configuration reference, the admin-CLI reference, how memory/programs/media/activity work, connecting to MCP servers, and the chat-socket protocol for client authors. Reviewed against the code 2026-10-11; for anything not covered, prefer `sycamore <command> --help` over guessing.
-updated: 2026-11-17
+updated: 2026-11-26
 ---
 
 # Sycamore documentation: table of contents
@@ -48,11 +48,10 @@ projects that don't exist on this node, so don't assume they do.
 
 ## How the agent works
 
-- **[memory.md](./memory.md)**: the memory model: the five markdown tiers (SOUL,
-  SAFETY, core, long-term, short-term), global vs per-contact, long-term memory as
-  a catalog (`catalog_read`), how conversations flow into short-term then
-  long-term, consolidation / the nightly dream / per-turn compression, hand-editing
-  the files safely, and troubleshooting.
+- **[memory.md](./memory.md)**: the memory model: the five tiers (SOUL, SAFETY,
+  core, long-term, short-term), global vs per-contact, the long-term catalog
+  (`catalog_read`), how conversations become memory (consolidation, the dream,
+  compression), hand-editing safely, and troubleshooting.
 - **[slash-commands.md](./slash-commands.md)**: the in-conversation `/`-commands
   (`/new`, `/model`, `/info`, `/rename`, `/dream`, `/capture`, …): what each does,
   the argument grammar, and who can run what.
@@ -106,12 +105,13 @@ that replaced crons and tasks. The subdirectory has its own index (see
 
 ## Integrations & observability
 
-- **[mcp.md](./mcp.md)**: connecting the agent to remote MCP (Model Context
-  Protocol) tool servers over streamable-http: configuration, tool namespacing,
-  the availability model, and the untrusted-output trust posture.
+- **[mcp.md](./mcp.md)**: connecting to remote MCP tool servers: configuration,
+  tool namespacing, availability, and treating their output as untrusted.
 - **[activity-signals.md](./activity-signals.md)**: outbound idle/working signals
   (`activity.busy`/`idle`, `turn.start`/`turn.end`), delivered via a hook command
   and/or MQTT, for driving LEDs, dashboards, or external automation.
+- **[email/TOC.md](./email/TOC.md)**: giving an agent email: `msmtp` to send,
+  `mbsync` and `mu` to receive.
 
 ## Training manuals
 

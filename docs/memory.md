@@ -1,7 +1,7 @@
 ---
 title: The memory model
 summary: How Sycamore remembers. The five markdown memory tiers (SOUL, SAFETY, core, long-term, short-term), which are global vs per-contact, long-term memory as a catalog (an index, pinned topics, catalog_read), how a conversation flows into short-term and then long-term memory, the token-management mechanisms (consolidation, the nightly dream, per-turn compression), change events that correct memory something made untrue, how to hand-edit the memory files safely and undo via the vault, and how to troubleshoot when memory misbehaves.
-updated: 2026-10-11
+updated: 2026-11-26
 ---
 
 # The memory model
