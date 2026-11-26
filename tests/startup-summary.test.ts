@@ -386,7 +386,7 @@ describe("renderStartupSummary", () => {
     expect(output).toContain("Helpers");
     expect(output).toContain("loaded               12");
     expect(output).toContain("skipped              3");
-    expect(output).toContain("LOG_LEVEL=debug");
+    expect(output).toContain('[log] level = "debug"');
   });
 
   it("shows the daydream timer as off when it's disabled, without periods", () => {

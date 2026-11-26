@@ -16,7 +16,7 @@
  *   - When both files successfully parse, README.md wins and the
  *     scanner emits an info-log naming the selection.
  *   - When neither resolves, the directory is silently skipped.
- *     A debug log helps operators diagnose via `LOG_LEVEL=debug`.
+ *     A debug log helps operators diagnose via `[log] level = "debug"`.
  *
  * Emits warnings for:
  *   - `name` collisions across helpers (two helpers with the same

@@ -6,8 +6,6 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     env: {
       NODE_ENV: "test",
-      // Keep test output clean — only surface errors.
-      LOG_LEVEL: "error",
     },
   },
 });

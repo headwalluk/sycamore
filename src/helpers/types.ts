@@ -69,8 +69,8 @@ export interface Helper {
 
 /**
  * Why a parse attempt produced no usable helper. Surfaced by the
- * scanner at debug level — operators set `LOG_LEVEL=debug` to
- * diagnose silent skips.
+ * scanner at debug level — operators set `[log] level = "debug"`
+ * to diagnose silent skips.
  */
 export type ParseFailureReason =
   "file-missing" | "yaml-parse-error" | "missing-required-fields" | "invalid-field-types";

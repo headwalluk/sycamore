@@ -192,7 +192,7 @@ export function renderStartupSummary(input: StartupSummaryInput): string {
     );
     if (helpers.skipped > 0) {
       lines.push(
-        `  skipped              ${helpers.skipped} (see LOG_LEVEL=debug for per-helper reasons)`,
+        `  skipped              ${helpers.skipped} (set [log] level = "debug" for per-helper reasons)`,
       );
     }
     lines.push(`  root                 ${helpers.root}`);
