@@ -40,18 +40,19 @@ text.
 
 ## The commands
 
-| Command    | Usage                               | What it does                                           |
-| ---------- | ----------------------------------- | ------------------------------------------------------ |
-| `/help`    | `/help`                             | List the commands available                            |
-| `/info`    | `/info`                             | Show the current conversation's details                |
-| `/new`     | `/new`                              | Wrap up the current conversation and start a fresh one |
-| `/park`    | `/park`                             | Fold this conversation into memory, leaving it open    |
-| `/model`   | `/model [alias-or-provider/model]`  | Show the conversation's model, or switch it            |
-| `/models`  | `/models`                           | List the configured aliases and what they resolve to   |
-| `/rename`  | `/rename [title]`                   | Rename the conversation (no title ⇒ auto-summarise)    |
-| `/dream`   | `/dream`                            | Run global memory consolidation now                    |
-| `/capture` | `/capture [on\|off\|flush\|status]` | Toggle on-disk capture of LLM requests/responses       |
-| `/quit`    | `/quit` (also `/exit`, `/q`)        | Leave the chat REPL                                    |
+| Command    | Usage                                   | What it does                                           |
+| ---------- | --------------------------------------- | ------------------------------------------------------ |
+| `/help`    | `/help`                                 | List the commands available                            |
+| `/info`    | `/info`                                 | Show the current conversation's details                |
+| `/new`     | `/new`                                  | Wrap up the current conversation and start a fresh one |
+| `/park`    | `/park`                                 | Fold this conversation into memory, leaving it open    |
+| `/model`   | `/model [alias-or-provider/model]`      | Show the conversation's model, or switch it            |
+| `/models`  | `/models`                               | List the configured aliases and what they resolve to   |
+| `/rename`  | `/rename [title]`                       | Rename the conversation (no title ⇒ auto-summarise)    |
+| `/dream`   | `/dream`                                | Run global memory consolidation now                    |
+| `/capture` | `/capture [on\|off\|flush\|status]`     | Toggle on-disk capture of LLM requests/responses       |
+| `/setup`   | `/setup <helper> [form] [name=value …]` | Open a helper's setup form, such as its credentials    |
+| `/quit`    | `/quit` (also `/exit`, `/q`)            | Leave the chat REPL                                    |
 
 The first seven are about your own conversation. The last three are
 maintenance, debugging and the REPL session (see
@@ -140,6 +141,16 @@ and providers are defined.
 argument** asks the agent to generate a short title from the conversation so far
 (an auto-summary). Useful for tidying up a thread that started as
 `New conversation`.
+
+### `/setup`
+
+`/setup wordpress-content site=larkspur` opens the `wordpress-content` helper's
+setup form, with its `site` param filled in, straight away: the agent isn't
+asked to open it. Name the form when a helper has several
+(`/setup <helper> <form> …`). Secret fields go straight into the secret store,
+and the agent hears what was stored once you submit. `sycamore components
+install` and `sycamore helpers validate` print the exact line for each form.
+Only in a client that shows forms. See [forms.md](./forms.md).
 
 ### `/dream`: operator-scoped
 

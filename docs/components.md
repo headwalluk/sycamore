@@ -25,7 +25,7 @@ The token is the agent's own hub account token, kept in Sycamore's secrets. By d
 ```bash
 sycamore components search maildir              # what's on the hub
 sycamore components info email-maildir          # one component, its releases and requirements
-sycamore components install email-maildir       # install the latest published release
+sycamore components install email-maildir       # install the latest published release (prints /setup lines for its forms)
 sycamore components list                        # what's installed here
 sycamore components outdated                    # ask the hub what's changed; change nothing
 sycamore components update                      # install approved updates now

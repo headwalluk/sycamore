@@ -56,9 +56,8 @@ projects that don't exist on this node, so don't assume they do.
   (`/new`, `/model`, `/info`, `/rename`, `/dream`, `/capture`, …): what each does,
   the argument grammar, and who can run what.
 - **[housekeeping.md](./housekeeping.md)**: tidying memory and bios over time: the
-  per-file vault (`sycamore vault list/diff/restore`), the bio and core tidies,
-  the long-term decant of daily notes into topics, the prune targets, and the
-  `backup` and `components` targets. Which targets to turn on from day one.
+  vault (`sycamore vault`), the bio and core tidies, the long-term decant, the
+  prune, `backup` and `components` targets, and which to turn on first.
 - **[backup.md](./backup.md)**: backing the node up: `[backup] dir`, the mirror
   and snapshots, `sycamore backup`, the `backup` housekeeping target, and your
   own `backup_search` / `backup_restore` / `backup_create` tools.
@@ -66,10 +65,9 @@ projects that don't exist on this node, so don't assume they do.
   `[hub] url`, `sycamore components` to install, update, roll back, pin and
   publish, and the `components` housekeeping target. Operator-run; you have no
   tools for it.
-- **[helper-runbook.md](./helper-runbook.md)**: how you find and run a helper
-  (`shell_exec` with `helper` and `secrets`), the standard every hub helper
-  follows, and polishing one: offline and live tests, the pre-publish checks, and
-  publishing. Done by the operator or a Claude Code session; you don't publish.
+- **[helper-runbook.md](./helper-runbook.md)**: how you run a helper (`shell_exec`
+  with `helper` and `secrets`), the hub standard, tests and publishing (the
+  operator's job; you don't publish).
 - **[media.md](./media.md)**: getting images in front of the agent: `file_read`
   on an image file, helpers that return images, chat-attach and its
   path-allowlist, capability gating, and troubleshooting.
@@ -78,6 +76,8 @@ projects that don't exist on this node, so don't assume they do.
   see until you've filed it, refusals and quarantine.
 - **[attachments.md](./attachments.md)**: sending files back with `chat_attach`:
   `[attachments]`, what you can attach, retention and the prune.
+- **[forms.md](./forms.md)**: asking for details in a form (`form_open`, `/setup`):
+  secrets go straight to the store, helper setup forms, what a form can hold.
 
 ## Programs (recurring / until-done work)
 

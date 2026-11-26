@@ -342,10 +342,10 @@ keys or an inline table), nothing is changed; edit the file by hand.
 
 ### `helpers`: operator-written helpers
 
-| Subcommand                | What it does                                                                                       |
-| ------------------------- | -------------------------------------------------------------------------------------------------- |
-| `helpers list`            | List the helpers the agent can see under the helpers directory, plus any skipped and why.          |
-| `helpers validate <name>` | Check one helper's structure (parses, described, runnable) without running it. Exits 1 on failure. |
+| Subcommand                | What it does                                                                                                                                                |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `helpers list`            | List the helpers the agent can see under the helpers directory, plus any skipped and why.                                                                   |
+| `helpers validate <name>` | Check one helper's structure (parses, described, runnable, and each setup form in `forms/`, with its `/setup` line) without running it. Exits 1 on failure. |
 
 ### `components`: helpers from the hub
 
@@ -360,7 +360,7 @@ Needs `[hub] url` in `sycamore.toml`. A component is named `helper/<slug>` or ju
 | `components list`                   | List the helpers installed here, from the hub and hand-made.                                                                                                                                                                                       |
 | `components verify`                 | Check every installed component's files against its install marker.                                                                                                                                                                                |
 | `components outdated`               | Ask the hub about every installed component. Changes nothing.                                                                                                                                                                                      |
-| `components install <component>` ✎  | Install the latest published release, or `<component>@<version>`. `--adopt` keeps a hand-made copy if it exactly matches a published release; `--replace` moves it aside and installs.                                                             |
+| `components install <component>` ✎  | Install the latest published release, or `<component>@<version>`. `--adopt` keeps a hand-made copy if it exactly matches a published release; `--replace` moves it aside and installs. Prints the `/setup` line for each form the helper ships.    |
 | `components update [component]` ✎   | Install available updates: all of them, or just one. Skips pinned and locally modified components.                                                                                                                                                 |
 | `components rollback <component>` ✎ | Reinstall an earlier release from the local cache: the next lower one, or `@<version>`.                                                                                                                                                            |
 | `components pin <component>` ✎      | Hold a component at its installed release.                                                                                                                                                                                                         |

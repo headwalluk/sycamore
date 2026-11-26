@@ -6,6 +6,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## [Unreleased]
 
+### Added
+
+- **Input forms.** The agent can ask for details in a form instead of the chat, and a secret field goes straight into the secret store: the agent only learns the secret's name, so a credential never reaches the conversation, the provider or memory. The chat client draws the form from a definition (a strict profile of JSON Schema and the JSON Forms layout: text, URL, email, phone, date, whole and decimal numbers, checkboxes, choices, secrets; vertical and horizontal layouts, groups, tabs and step-by-step wizards). The agent opens one with the new `form_open` tool; a person opens a helper's setup form with `/setup <helper> [name=value …]`. Helpers can ship setup forms in `forms/<name>.json`, with params for per-site secret names (`{site}_wp_user`) and the environment variable each secret fills; `sycamore helpers validate`, `components install` and `doctor` check them. Submitting starts a turn with the plain answers and the names of the secrets stored. `[forms] enabled` (on by default) and `expiry_minutes` (60) control it. Protocol additions (still version 3): the `forms` capability, `client_hello`, `form`, `form_submit`, `form_request`, `form_status`, `pending_forms` on `history_page`, and `request_id` on `error`. See `docs/forms.md`.
+
 ### Fixed
 
 - **`sycamore init`'s first next step works as written.** It said to run `sycamore provider set-key anthropic` and paste the key, but the command refuses a key typed straight at it. It now says `cat | sycamore provider set-key anthropic`, which takes the pasted key through a pipe, and the installation guide and CLI reference say the same.

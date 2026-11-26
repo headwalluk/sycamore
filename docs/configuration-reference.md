@@ -97,6 +97,7 @@ it's not in version control.
 | `[mcp]`, `[[mcp.servers]]`                | Remote MCP tool servers                       | [MCP servers](#mcp-servers)                                             |
 | `[activity]`, `[activity.mqtt]`           | Outbound busy/idle telemetry                  | [Activity signals](#activity-signals)                                   |
 | `[secrets]`                               | Agent-level encrypted credential store        | [Secrets](#secrets)                                                     |
+| `[forms]`                                 | Input forms the agent opens in chat           | [Forms](#forms)                                                         |
 | `[context_toc]`                           | Directory-index context blocks                | [Context TOC blocks](#context-toc-blocks)                               |
 | `[monologue]`                             | The inner monologue and `note_to_self`        | [Inner monologue](#inner-monologue)                                     |
 | `[daydream]`                              | Running programs when the agent is idle       | [Daydreams](#daydreams)                                                 |
@@ -335,7 +336,9 @@ Tools worth knowing when choosing a set:
   `note_to_self`, which is on whenever `[monologue]` is enabled and doesn't
   exist otherwise, so listing it with the monologue off stops startup. And
   `backup_search`, `backup_restore` and `backup_create`, which are on whenever
-  `[backup] dir` is set and don't exist otherwise. And `chat_attach`, which is on
+  `[backup] dir` is set and don't exist otherwise. And `form_open`, which is on
+  whenever `[forms] enabled` (the default), though a chat turn offers it only
+  when the client can show forms. And `chat_attach`, which is on
   whenever `[attachments] enabled = true`.
 - **MCP tools** (`<server>_<tool>`) **auto-enable** when their server is
   reachable. Do _not_ list them here.
@@ -812,6 +815,26 @@ encoded or split value gets through, and so does a secret Sycamore doesn't hold,
 such as a helper's own credentials file. This catches the accidental read; it
 isn't a barrier against an agent working around it. The agent runs as the same
 user as the daemon, so the OS is still what protects the files themselves.
+
+---
+
+## Forms
+
+### `[forms]`
+
+Input forms: the agent asks for details in a dialog the chat client draws, and a
+secret field goes straight into the secret store. See [forms.md](./forms.md).
+
+```toml
+[forms]
+# enabled = true          # on by default
+# expiry_minutes = 60     # how long a form waits for an answer; at most 10080 (a week)
+```
+
+`enabled` registers `form_open` and lists the `forms` capability in `welcome`.
+A chat turn offers the tool only when its client said it can show forms, so a
+client without forms, a program or the monologue never sees it. Secret fields
+need `[secrets] passphrase`. An unanswered form expires after `expiry_minutes`.
 
 ---
 

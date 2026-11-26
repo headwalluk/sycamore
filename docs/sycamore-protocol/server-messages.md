@@ -351,6 +351,7 @@ Anything went wrong. Carries one human-readable English message.
   type: "error";
   message: string;
   attachment_id?: string; // only when answering an `attachment_fetch`
+  request_id?: string; // only when answering a `form_submit`: its `form_id`
 }
 ```
 
@@ -375,7 +376,8 @@ Emitted on:
 - A failed `park` drain, `rename` (`"Rename failed: …"`) or `dream` (`"Dream failed: …"`).
 - Database failures in `new`, `history` and `conversations` (`"Failed to create conversation"`, `"Failed to fetch history"`, `"Failed to list conversations"`).
 - `chat` naming an image path the conversation's model can't accept, or a model whose provider isn't configured.
-- A refused `attachment_fetch`, with `attachment_id` set (see [client-messages.md#attachment_fetch](./client-messages.md#attachment_fetch)). This is the only error that carries an id.
+- A refused `attachment_fetch`, with `attachment_id` set (see [client-messages.md#attachment_fetch](./client-messages.md#attachment_fetch)).
+- A refused `form_request` (see [client-messages.md#form_request](./client-messages.md#form_request)), and a `form_submit` naming an unknown form, with `request_id` set to its `form_id`. A web client must not treat an error with `request_id` as the end of a chat turn.
 - Any thrown exception during `chat` dispatch: the message is the raw exception text from the provider, tool, or DB layer.
 - A conversation with four messages already waiting behind a running turn (`"This conversation is busy with other messages. Try again in a moment."`).
 - Too many messages running at once, on the connection or across the daemon (`"Too many requests are still running on this connection. Wait for some replies, then try again."`, `"The agent is handling too many requests right now. Try again shortly."`). See [overview.md](./overview.md).
@@ -422,6 +424,89 @@ If there is nothing to consolidate (empty, or already drained), the daemon doesn
 
 ---
 
+## `form`
+
+A form to show the person, as a dialog. Sent only to a connection that sent [`client_hello`](./client-messages.md#client_hello) with `forms`: after the [`response`](#response) of the turn whose agent opened it, or in reply to a [`form_request`](./client-messages.md#form_request). Forms still waiting also come in `history_page`'s `pending_forms`. See [forms.md](../forms.md) for the definition's full profile.
+
+### Schema
+
+```ts
+{
+  type: "form";
+  form_id: string;
+  conversation_id: string;
+  expires_at: string; // UTC ISO; after this an answer gets `expired`
+  definition: {
+    title: string;
+    purpose: string;
+    submit_label?: string; // default "Submit"
+    schema: {
+      type: "object";
+      properties: Record<string, Field>;
+      required?: string[];
+    };
+    ui: UiElement; // always present: the daemon fills in a vertical layout when the form had none
+  };
+  asked_by: {
+    agent_name: string;
+    conversation_title: string | null;
+    helper?: string; // a helper's own form
+  };
+  destinations: Record<string, string>; // secret fields only: field name → the daemon's line
+}
+
+type Field = {
+  type: "string" | "integer" | "number" | "boolean";
+  title: string;
+  description?: string; // help text
+  default?: string | number | boolean;
+  // string
+  minLength?: number; maxLength?: number; pattern?: string; // pattern: helper forms only, matches the whole value
+  format?: "uri" | "email" | "phone" | "date" | "secret";
+  enum?: string[]; oneOf?: { const: string; title: string }[];
+  "x-sycamore-env"?: string; // informational
+  // integer, number
+  minimum?: number; maximum?: number; multipleOf?: number;
+};
+
+type UiElement =
+  | { type: "VerticalLayout" | "HorizontalLayout"; elements: UiElement[] }
+  | { type: "Group"; label: string; elements: UiElement[] }
+  | { type: "Control"; scope: string; label?: string; options?: { multi?: boolean } } // scope "#/properties/<name>"
+  | { type: "Categorization"; options?: { variant?: "tabs" | "stepper" }; elements: { type: "Category"; label: string; elements: UiElement[] }[] };
+```
+
+How to draw it:
+
+- Show `asked_by` and the conversation in a fixed place the definition can't style, and each `destinations` line under its secret field. These are written by the daemon, never by the agent: they're how the person can trust where a secret goes.
+- `format: "secret"`: a masked input with a way to reveal it. Never prefill, log or keep the value.
+- `enum` / `oneOf`: a choice list. `boolean`: a checkbox. `multi`: a text area. `date`: a date picker that produces `YYYY-MM-DD`.
+- `Categorization`: tabs, or with `variant: "stepper"`, one step at a time with Next and Back, checking each step's fields before Next.
+- Check values as the person types if you like; the daemon checks again and is the authority.
+- A control's `label` overrides its field's `title`.
+
+---
+
+## `form_status`
+
+The outcome of a [`form_submit`](./client-messages.md#form_submit), or, unprompted, that a form this connection is showing has expired.
+
+### Schema
+
+```ts
+{
+  type: "form_status";
+  form_id: string;
+  conversation_id: string;
+  status: "submitted" | "cancelled" | "expired" | "already_answered" | "invalid";
+  errors?: Record<string, string>; // with "invalid": field name → what's wrong
+}
+```
+
+Close the form on anything but `invalid`. With `invalid` the form is still open: show each message by its field. After `submitted` or `cancelled`, a `response` follows for the turn the answer started.
+
+---
+
 ## `history_page`
 
 Reply to [`history`](./client-messages.md#history). A page of a conversation's messages for display, oldest-first within the page. Added in **protocol v2**.
@@ -446,6 +531,7 @@ Reply to [`history`](./client-messages.md#history). A page of a conversation's m
   }>;
   has_more: boolean; // older turns exist before this page
   oldest_sequence: number | null; // smallest sequence in the page — the next-older-page cursor
+  pending_forms?: FormMessage[]; // forms waiting here; only for a client that sent client_hello with forms
 }
 ```
 
@@ -454,6 +540,7 @@ Reply to [`history`](./client-messages.md#history). A page of a conversation's m
 - `sequence`, `turn_id`, `created_at`: from the source turn, so both records from one turn share them. `created_at` is when the turn started.
 - `model` / `provider`: present on `assistant` records (what produced the reply); absent on `user` records.
 - `attachments`: on `assistant` records whose turn attached files, the same as the live [`response`](#response) carried, with `expired` brought up to date. Absent otherwise, and absent everywhere when the `attachments` capability isn't listed.
+- `pending_forms`: each one a [`form`](#form) message as it was sent. Show them when switching to the conversation or reconnecting. Absent for a client that didn't say it can show forms.
 - `has_more` / `oldest_sequence`: paginate backwards by sending `oldest_sequence` as the next `history` request's `before_sequence`. `oldest_sequence` is null only for an empty page.
 - `locale` / `locale_source`: the conversation's effective locale, as in [`info_response`](#info_response). A client switching conversations fetches the new one's history, so this is where it learns the new locale. Every page carries it. Sent when `welcome.agent.capabilities` includes `locale`.
 

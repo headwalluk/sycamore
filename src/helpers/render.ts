@@ -104,7 +104,7 @@ export function renderAvailableHelpersBlock(helpers: Helper[]): SystemBlock | nu
 
   const header = `## Available helpers
 
-The operator has provided the following helpers. Read each helper's README for full usage details before the first invocation: \`file_read <dirPath>/<README.md|SKILL.md>\`. A helper's \`secrets\` are env-var names it expects — they are not injected automatically; supply them via \`shell_exec\`'s \`secrets\` map when you invoke it.`;
+The operator has provided the following helpers. Read each helper's README for full usage details before the first invocation: \`file_read <dirPath>/<README.md|SKILL.md>\`. A helper's \`secrets\` are env-var names it expects — they are not injected automatically; supply them via \`shell_exec\`'s \`secrets\` map when you invoke it. A helper's \`forms\` are its setup forms: to collect that helper's credentials or settings, open one with \`form_open\` (\`helper\`, plus \`form\` and \`params\` when listed) rather than writing your own form or asking in chat; if you don't have \`form_open\`, the person can type \`/setup <helper>\` with the same params.`;
 
   const lines = helpers.map(
     (helper) => `- \`${helper.slug}\` — ${helper.description}${renderHelperMetaLine(helper)}`,

@@ -12,7 +12,7 @@ The protocol is the API. There is no parallel HTTP surface for chat. Everything 
 - **Encoding:** UTF-8 throughout. No BOM. Object keys and string values are JSON-standard.
 - **Auth:** `SO_PEERCRED` on the connecting socket → POSIX uid → contact-table lookup → resolved principal. No tokens, no challenge/response.
 - **Versioning:** A monotonic `protocol_version` integer in `welcome`, currently **3**, plus from protocol 3 a list of named `capabilities` in `welcome.agent`. Gate optional features on `capabilities`, and stay permissive about unknown message kinds and unknown fields. See [_Versioning and capabilities_](#versioning-and-capabilities) below.
-- **Slash commands:** Pure client-side UX. The server has no notion of `/info` or `/dream`. It speaks seventeen typed client message kinds (see [client-messages.md](./client-messages.md)). Each client decides what slash-command vocabulary to expose to the operator and maps it locally to the right message.
+- **Slash commands:** Pure client-side UX. The server has no notion of `/info` or `/dream`. It speaks twenty typed client message kinds (see [client-messages.md](./client-messages.md)). Each client decides what slash-command vocabulary to expose to the operator and maps it locally to the right message.
 
 ## Discovery: finding the socket
 
@@ -99,6 +99,9 @@ Every message has a `type: string` discriminator field. The full table:
 | `avatar`           | Fetch the agent's avatar image                                    | [client-messages.md#avatar](./client-messages.md#avatar)                     |
 | `upload`           | Send the agent a file, optionally with a message                  | [client-messages.md#upload](./client-messages.md#upload)                     |
 | `attachment_fetch` | Fetch the bytes of a file the agent attached to a reply           | [client-messages.md#attachment_fetch](./client-messages.md#attachment_fetch) |
+| `client_hello`     | Say what this client can show (`forms`)                           | [client-messages.md#client_hello](./client-messages.md#client_hello)         |
+| `form_request`     | Open a helper's setup form for the person (`/setup`)              | [client-messages.md#form_request](./client-messages.md#form_request)         |
+| `form_submit`      | Answer a form: OK with values, or Cancel                          | [client-messages.md#form_submit](./client-messages.md#form_submit)           |
 
 Any other `type` value receives `{type: "error", message: "Unknown message type"}` and the connection stays open.
 
@@ -127,12 +130,14 @@ Any other `type` value receives `{type: "error", message: "Unknown message type"
 | `avatar_image`           | Reply to `avatar`; the image as base64, or `null`                       | [server-messages.md#avatar_image](./server-messages.md#avatar_image)                     |
 | `upload_saved`           | Reply to `upload`; the file was scanned and saved                       | [server-messages.md#upload_saved](./server-messages.md#upload_saved)                     |
 | `attachment_data`        | Reply to `attachment_fetch`; the file as base64                         | [server-messages.md#attachment_data](./server-messages.md#attachment_data)               |
+| `form`                   | A form to show the person                                               | [server-messages.md#form](./server-messages.md#form)                                     |
+| `form_status`            | Outcome of `form_submit`, or a shown form expired                       | [server-messages.md#form_status](./server-messages.md#form_status)                       |
 
 ## Concurrency and ordering
 
 The daemon dispatches each incoming client message **without waiting for the previous one to finish.** Concretely: if the client sends `chat`, then `ping`, the daemon will start the `chat` handler (which may take 30+ seconds for a multi-tool round-trip) and immediately also start the `ping` handler. The `pong` will arrive long before the `response`.
 
-There is **no per-request correlation ID** in the protocol. Replies are correlated to requests by `type` alone. The one exception is `attachment_fetch`: its `attachment_data` and its `error` both carry the `attachment_id`, so a client can have several fetches in flight. For singleton requests (`info`, `models`, `dream`, …) this is fine. The client can keep one in-flight at a time. For `chat`, the `response` carries `conversation_id` and `turn_id` so a client maintaining multiple conversations can route the response to the right UI surface.
+There is **no per-request correlation ID** in the protocol. Replies are correlated to requests by `type` alone. The exceptions are `attachment_fetch`, whose `attachment_data` and `error` both carry the `attachment_id`, so a client can have several fetches in flight, and forms: every form message carries its `form_id`, and an `error` answering a `form_submit` carries it as `request_id`. For singleton requests (`info`, `models`, `dream`, …) this is fine. The client can keep one in-flight at a time. For `chat`, the `response` carries `conversation_id` and `turn_id` so a client maintaining multiple conversations can route the response to the right UI surface.
 
 **Recommended client model:** serialise requests within a single connection. Send the next request only after the previous reply has arrived (or its timeout has elapsed). If a client genuinely needs interleaving (e.g. _"poll `/info` while a long `chat` completes"_), buffer everything that isn't the expected reply and dispatch each by `type`. The daemon will not reorder its own writes; messages emitted earlier are written to the socket first.
 
@@ -173,17 +178,18 @@ Two signals in `welcome` tell a client what the daemon can do.
 - **`protocol_version`** is a monotonic integer. `1` was the original, `2` added `history` / `conversations`, and `3` added `welcome.agent` and the `avatar` / `avatar_image` pair. From protocol 3 it is bumped only for changes existing clients must adapt to.
 - **`welcome.agent.capabilities`** (protocol 3 onwards) lists optional features by name. A new optional feature adds a name here instead of bumping the version. Names are lowercase `snake_case`.
 
-| Capability      | Feature                                                                                                                  | Since             |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------- |
-| `conversations` | `conversations` → `conversations_list`                                                                                   | protocol 2        |
-| `history`       | `history` → `history_page`                                                                                               | protocol 2        |
-| `park`          | `park` → `conversation_parked`                                                                                           | v0.49.0 (no bump) |
-| `finalize`      | `finalize` → `conversation_finalized`                                                                                    | v0.58.0 (no bump) |
-| `progress`      | `progress: true` on `chat`, and `progress` replies                                                                       | v0.50.0 (no bump) |
-| `avatar`        | `avatar` → `avatar_image`; only when one is set                                                                          | protocol 3        |
-| `locale`        | `locale` on `welcome`, `history_page`, `new_conversation`                                                                | v0.62.0 (no bump) |
-| `upload`        | `upload` → `upload_saved`; only when uploads are on                                                                      | v0.64.0 (no bump) |
-| `attachments`   | `attachments` on `response` and `history_page`, and `attachment_fetch` → `attachment_data`; only when attachments are on | v0.69.0 (no bump) |
+| Capability      | Feature                                                                                                                           | Since             |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `conversations` | `conversations` → `conversations_list`                                                                                            | protocol 2        |
+| `history`       | `history` → `history_page`                                                                                                        | protocol 2        |
+| `park`          | `park` → `conversation_parked`                                                                                                    | v0.49.0 (no bump) |
+| `finalize`      | `finalize` → `conversation_finalized`                                                                                             | v0.58.0 (no bump) |
+| `progress`      | `progress: true` on `chat`, and `progress` replies                                                                                | v0.50.0 (no bump) |
+| `avatar`        | `avatar` → `avatar_image`; only when one is set                                                                                   | protocol 3        |
+| `locale`        | `locale` on `welcome`, `history_page`, `new_conversation`                                                                         | v0.62.0 (no bump) |
+| `upload`        | `upload` → `upload_saved`; only when uploads are on                                                                               | v0.64.0 (no bump) |
+| `attachments`   | `attachments` on `response` and `history_page`, and `attachment_fetch` → `attachment_data`; only when attachments are on          | v0.69.0 (no bump) |
+| `forms`         | `client_hello`, `form` / `form_submit` / `form_status`, `form_request`, `pending_forms` on `history_page`; only when forms are on | v1.1.0 (no bump)  |
 
 The features that predate protocol 3 are listed too, so a protocol-3 client can rely on `capabilities` alone. Against an older daemon with no `agent` object, fall back to `protocol_version`: `2` means `conversations` and `history` are available, and nothing else can be assumed.
 

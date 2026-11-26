@@ -163,6 +163,31 @@ On failure: one [`error`](./server-messages.md#error). Failure modes include emp
 
 ---
 
+## `client_hello`
+
+Tell the daemon what this client can show. Send it once, straight after `welcome`, when `welcome.agent.capabilities` includes `forms`. There's no reply.
+
+### Schema
+
+```ts
+{
+  type: "client_hello";
+  capabilities: string[]; // today: "forms"
+}
+```
+
+- `"forms"`: this client draws [`form`](./server-messages.md#form) messages and answers them with [`form_submit`](#form_submit). Only a connection that sent it gets forms: the agent is offered `form_open` only in its turns, and only it can send `form_request`.
+
+Names the daemon doesn't know are ignored. A daemon before forms answers `error: "Unknown message type"`; treat that as "no client capabilities". Sending it again replaces the list.
+
+### Example
+
+```json
+{ "type": "client_hello", "capabilities": ["forms"] }
+```
+
+---
+
 ## `conversations`
 
 List the connecting contact's conversations, newest-first, for a client's switcher / sidebar. Read-only. Added in **protocol v2**.
@@ -266,6 +291,83 @@ If a fold is attempted and fails, the reply is one [`error`](./server-messages.m
 Finalising an already-finalised conversation is not an error. Any tail it still has is dealt with as `memory` says, and a second `finalize` is a no-op with both counts at zero.
 
 The usual ownership check applies: a conversation belonging to anyone else yields `error: "Conversation not found"`. The inner monologue can't be finalised from a client; it is closed by the dream.
+
+---
+
+## `form_request`
+
+Open one of a helper's setup forms for the person, with no model involved: what a client sends for `/setup <helper> [<form>] [name=value …]`. Only after a [`client_hello`](#client_hello) with `forms`. See [forms.md](../forms.md).
+
+### Schema
+
+```ts
+{
+  type: "form_request";
+  conversation_id: string; // required: where the form, and its result turn, belong
+  helper: string; // the helper's slug
+  form?: string; // which of its forms; omit when it has only one
+  params?: Record<string, string>; // the form's params, e.g. { site: "larkspur" }
+}
+```
+
+### Example
+
+```json
+{
+  "type": "form_request",
+  "conversation_id": "4f1c2a9e-…",
+  "helper": "wordpress-content",
+  "params": { "site": "larkspur" }
+}
+```
+
+### Reply
+
+One [`form`](./server-messages.md#form), to show at once. On refusal, one [`error`](./server-messages.md#error) whose `message` can be shown as it is: an unknown helper or form, a helper with several forms and none named (the message lists them), a missing or invalid param, a form that isn't valid, a form already waiting in the conversation, secret fields with no secret store, or `"This client hasn't said it can show forms (client_hello)."`. With forms off: `"This agent doesn't take forms."`
+
+---
+
+## `form_submit`
+
+The person's answer to a [`form`](./server-messages.md#form): OK with the values, or Cancel.
+
+### Schema
+
+```ts
+{
+  type: "form_submit";
+  conversation_id: string; // the form's conversation
+  form_id: string;
+  result: "ok" | "cancelled";
+  values?: Record<string, string | number | boolean>; // with "ok": field name → value
+}
+```
+
+- `values`: every field by its property name. Text is trimmed; empty text counts as no answer. Numbers as JSON numbers, checkboxes as booleans, a date as `"YYYY-MM-DD"`. Leave out a field the person didn't fill in.
+- Secret fields are sent like any other text. The daemon saves them in the secret store and never stores or logs the value anywhere else. A client must not log or cache them either, and should drop them from memory once the reply comes.
+
+### Example
+
+```json
+{
+  "type": "form_submit",
+  "conversation_id": "4f1c2a9e-…",
+  "form_id": "8d2e…",
+  "result": "ok",
+  "values": { "larkspur_wp_user": "sam", "larkspur_wp_app_password": "abcd efgh ijkl mnop" }
+}
+```
+
+### Reply
+
+One [`form_status`](./server-messages.md#form_status):
+
+- `submitted` or `cancelled`: done; close the form. A new turn then starts in the conversation, so a [`response`](./server-messages.md#response) follows, as if the person had said `Submitted the form "…".` (or `Cancelled …`).
+- `invalid`: `errors` says what's wrong with each field. The form stays open; show the messages by the fields and let the person try again.
+- `already_answered`: another client answered first. Close the form.
+- `expired`: too late. Close the form.
+
+An unknown `form_id`, or one from another conversation, gets `error: "Form not found"` with `request_id` set to the `form_id`. With forms off: `"This agent doesn't take forms."`, with `request_id`.
 
 ---
 
