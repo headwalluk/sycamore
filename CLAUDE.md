@@ -4,6 +4,8 @@ Repository: public
 
 This file is the rulebook for writing code in the Sycamore repo. It applies to every contributor (human or LLM) and should be read before starting work on any task. The docs in [`docs/`](./docs/) explain what Sycamore does and how to run it; this file explains how we write it.
 
+House style follows Paul's `headwall-node-ts` skill where it applies. This file restates the rules a contributor needs so the repo reads on its own, and records where Sycamore differs (see [Exceptions to the house rules](#exceptions-to-the-house-rules)).
+
 Conventions here take precedence over personal habit. If something in this file feels wrong, **propose a change to the file first**, don't quietly write code that violates it.
 
 ---
@@ -51,7 +53,9 @@ Reasons this matters:
 
 ## Logging
 
-**Rule: no `console.log` / `console.error` / `console.warn` anywhere in `src/`.** All output goes through the project logger.
+**Rule: no `console.log` / `console.error` / `console.warn` anywhere in `src/`** outside the CLI. All output goes through the project logger.
+
+**CLI commands** (`src/cli/`) print their output directly: data to stdout; prompts, progress and errors to stderr. They never call `process.exit()` (lint enforces it): set `process.exitCode` and return, or throw a `CliError` (`src/cli/cli-error.ts`) from deep inside a command, so `finally` blocks release locks and close databases.
 
 Import and use:
 
@@ -75,7 +79,7 @@ Four levels, configured via `[log] level` in `sycamore.toml` (default `info`):
 | `warn`  | recoverable problems: retries, fallbacks, rate limits                      | stderr |
 | `error` | failures worth attention: crashes, provider errors, lost work              | stderr |
 
-`LOG_LEVEL=info` (the default) shows `info`, `warn`, and `error`. `LOG_LEVEL=warn` suppresses `info`. `LOG_LEVEL=debug` shows everything.
+`level = "info"` (the default) shows `info`, `warn`, and `error`. `level = "warn"` suppresses `info`. `level = "debug"` shows everything.
 
 ### Format
 
@@ -91,7 +95,7 @@ Timestamps are local wall-clock time with a timezone abbreviation (e.g. `BST`, `
 
 ### No silent failures
 
-If code catches an error and continues, **log it**. Empty `catch` blocks are forbidden. Swallowed errors are forbidden. Fallbacks that hide failures are forbidden. The rule is: if something went wrong and the code decided to handle it gracefully, the log must show that "gracefully" is happening.
+If code catches an error and continues, **log it**. Every `catch` and `.catch()` uses what it caught: rethrows it, logs it with the context needed to chase it, or tests it for one expected case (`error.code === "ENOENT"`) and rethrows the rest. Empty `catch` blocks are forbidden. Swallowed errors are forbidden. Fallbacks that hide failures are forbidden. The rule is: if something went wrong and the code decided to handle it gracefully, the log must show that "gracefully" is happening.
 
 ```ts
 // ❌ Wrong — silent fallback
@@ -122,7 +126,8 @@ Fastify is configured with `logger: false` and its request/response logging is h
 
 Sycamore is engineered to be traceable. A future contributor (possibly a tired future-you at 2am) should be able to follow any code path by reading it top-to-bottom without needing to pre-load a mental model of clever tricks.
 
-- **Early returns beat nested conditionals.** Guard clauses first, happy path last.
+- **Guard clauses first, happy path last.** Returns sit at the top of a function (guards before the main work) or at its end, never in the middle and never inside a loop: in a loop, set the result and `break`. `.forEach()` never `return`s; use `for...of` with `continue`.
+- **Names say what they hold.** No single-character identifiers, loop counters included (`index`, not `i`). Unused parameters are prefixed `unused` (`unusedRequest`), not `_`.
 - **Named variables beat inline expressions.** `const isAuthenticated = principal && credential.valid` is better than `if (principal && credential.valid)` buried in a bigger predicate.
 - **Explicit types on function signatures.** Type inference is fine inside a function; exported function signatures should spell out parameter and return types.
 - **Avoid "smart" one-liners.** If a line needs a comment to explain what it does, rewrite it as multiple lines that don't.
@@ -169,6 +174,11 @@ Beyond logging, the "no silent failures" rule extends to:
 - Avoid `as` casts unless you're crossing a boundary where you genuinely know more than the type system (e.g. freshly-parsed JSON, DB rows).
 - Prefer `interface` for object shapes that might be extended, `type` for unions and mapped types.
 - Enum replacement: prefer `as const` objects over TypeScript `enum`.
+- Named exports only, kebab-case file names, `UPPER_SNAKE` module constants with the unit in the name (`RUN_INTERVAL_MS`).
+
+### Lint
+
+`eslint.config.js` carries the house plugin (`tools/eslint-plugin-house/`) and the stock rules that check the above. Rules set to `warn` are ones the existing code doesn't meet yet: fix the warnings in any file you touch and don't add new ones. A rule moves to `error` once the code is clean. A disable comment names the rule and gives the reason: `// eslint-disable-next-line house/no-swallowed-catch -- polling until the server is up`.
 
 ### Imports
 
@@ -180,7 +190,7 @@ Beyond logging, the "no silent failures" rule extends to:
 ## Testing
 
 - **Test runner:** vitest. Tests live under `tests/` and are named `*.test.ts`.
-- **Run with:** `npm test` (one-shot) or `npm run test:watch` (interactive).
+- **Run with:** `npm test` (one-shot) or `npm run test:watch` (interactive). `npm run check` runs typecheck, lint and tests together: the gate before calling work done.
 - **HTTP tests use `server.inject`** rather than booting a real listener. This is fast, deterministic, and doesn't contend for ports.
 - **DB tests use Knex's portable DSL** (`table.string()`, `table.integer()`, `table.timestamp()`) in migrations, never raw SQL, never `specificType`. This is the load-bearing rule that keeps the SQLite default and the Postgres/MariaDB options working from a single migration file.
 - **Test isolation:** each test owns its own temporary state. If you need a DB, create a fresh SQLite file (or in-memory DB) in a `beforeEach`; never share state between tests.
@@ -289,6 +299,16 @@ These are load-bearing rules that map directly onto design decisions. Violating 
 5. **`shell_exec` runs via `bash -c` with no in-app allowlist.** The full shell is available; OS-level controls are the only real restriction (`$PATH`, systemd sandbox, filesystem perms, container isolation).
 6. **Variable data lives under `~/.sycamore/data/` in production and `./var/` as a repo-level convenience during development.** Never write mutable runtime state at the project root. DB files, blobs, logs, sockets — all under the directories module's resolved `data` path.
 7. **Every tool carries its own `safety.md` when it has non-trivial safety considerations.** The file lives at `src/tools/<name>/safety.md`, next to the tool code. The registry reads it at registration and appends it to the tool's `description` in every request — so the rules ride with the tool into the prompt whenever the tool is enabled. When adding or modifying a tool, inspect its `safety.md` and improve it if your change expands or alters the tool's risk surface; missing file is fine for genuinely safety-trivial tools, but never the right call for anything touching the filesystem, the shell, the network, or outbound messages. Operators can extend (never replace) a tool's safety via `~/.sycamore/safety/tools/<name>.md`, appended under an "Operator additions" heading. Cross-cutting principles that apply regardless of which tool is running live in the operator-owned `~/.sycamore/SAFETY.md` (seeded from `templates/SAFETY.md` on first run; operator-owned end-to-end after that).
+
+---
+
+## Exceptions to the house rules
+
+Where Sycamore departs from the `headwall-node-ts` rules, on purpose or for now:
+
+- **Config stops at the first problem.** `src/config/toml.ts` throws on the first bad value instead of collecting every problem and reporting them together, and config loads when `src/config/index.ts` is first imported. Changing it touches every parser and every importer of `config`, so it's a piece of work of its own, not done in passing.
+
+Design choices that differ from the skill's defaults (vitest, prettier, commander, TOML in `~/.sycamore/`, the local-time log format, ad hoc exit codes per command) are not exceptions.
 
 ---
 
