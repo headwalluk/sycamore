@@ -10,6 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readMarker } from "../../components/marker.js";
+import { checkHelperForms } from "../../forms/helper-forms.js";
 import { parseHelperMetadata } from "../../helpers/parse.js";
 import type { HelperMetadataFile } from "../../helpers/types.js";
 import { CHECK_STATUS, type CheckGroup, type CheckResult, type DoctorContext } from "../types.js";
@@ -80,10 +81,39 @@ export function helperResults(root: string, configuredHub: string | undefined): 
   return results;
 }
 
+/** A warning for each helper form that isn't valid, so it can't be shown. */
+export async function helperFormResults(root: string): Promise<CheckResult[]> {
+  const results: CheckResult[] = [];
+  for (const slug of helperDirectories(root)) {
+    const dirPath = join(root, slug);
+    const metadataFile = METADATA_FILES.find((name) => existsSync(join(dirPath, name)));
+    const parsed = metadataFile
+      ? parseHelperMetadata({
+          slug,
+          dirPath,
+          metadataFile,
+          raw: readFileSync(join(dirPath, metadataFile), "utf-8"),
+        })
+      : undefined;
+    const secrets = parsed?.kind === "success" ? parsed.helper.secrets : undefined;
+    for (const form of parsed?.kind === "success" ? await checkHelperForms(dirPath, secrets) : []) {
+      if (!form.ok) {
+        results.push({
+          status: CHECK_STATUS.warn,
+          message: `${slug}'s "${form.name}" form isn't valid, so it can't be opened: ${form.problems.join("; ")}`,
+          fix: `fix ${form.file}, then check it with: sycamore helpers validate ${slug}`,
+        });
+      }
+    }
+  }
+  return results;
+}
+
 export const helpersGroup: CheckGroup = {
   name: "Helpers",
-  run: (ctx: DoctorContext) => {
+  run: async (ctx: DoctorContext) => {
     const results = helperResults(ctx.dirs.helpers, ctx.toml.parsed?.hub.url?.replace(/\/+$/, ""));
+    results.push(...(await helperFormResults(ctx.dirs.helpers)));
     if (!ctx.dirsFromConfig) {
       results.unshift({
         status: CHECK_STATUS.info,

@@ -84,6 +84,12 @@ function renderHelperMetaLine(helper: Helper): string {
   if (helper.secrets && helper.secrets.length > 0) {
     parts.push(`secrets: ${helper.secrets.join(", ")}`);
   }
+  if (helper.forms && helper.forms.length > 0) {
+    const forms = helper.forms.map((form) =>
+      form.params.length > 0 ? `${form.name} (params: ${form.params.join(", ")})` : form.name,
+    );
+    parts.push(`forms: ${forms.join(", ")}`);
+  }
   if (parts.length === 0) return "";
   return `\n  ${parts.join(" · ")}`;
 }
@@ -100,7 +106,9 @@ export function renderAvailableHelpersBlock(helpers: Helper[]): SystemBlock | nu
 
 The operator has provided the following helpers. Read each helper's README for full usage details before the first invocation: \`file_read <dirPath>/<README.md|SKILL.md>\`. A helper's \`secrets\` are env-var names it expects — they are not injected automatically; supply them via \`shell_exec\`'s \`secrets\` map when you invoke it.`;
 
-  const lines = helpers.map((h) => `- \`${h.slug}\` — ${h.description}${renderHelperMetaLine(h)}`);
+  const lines = helpers.map(
+    (helper) => `- \`${helper.slug}\` — ${helper.description}${renderHelperMetaLine(helper)}`,
+  );
 
   return {
     text: `${header}\n\n${lines.join("\n")}`,

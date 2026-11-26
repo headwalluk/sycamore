@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { FILE_PERMISSIONS } from "../../constants.js";
 import { resolveDirectories } from "../../directories.js";
+import { checkHelperForms, setupCommand } from "../../forms/helper-forms.js";
 import { scanHelpers, tryResolveHelper, type ScanResult } from "../../helpers/index.js";
 import { table, truncate } from "../format.js";
 import { errnoCode, rethrowUnlessErrno } from "../../lib/expected-errors.js";
@@ -57,18 +58,22 @@ export function renderHelpersList(result: ScanResult): string {
   const sections: string[] = [];
 
   if (result.helpers.length > 0) {
-    const rows = result.helpers.map((h) => [
-      h.slug,
-      h.name,
-      h.version,
-      h.metadataFile,
-      truncate(oneLine(h.description), DESCRIPTION_PREVIEW_MAX),
+    const rows = result.helpers.map((helper) => [
+      helper.slug,
+      helper.name,
+      helper.version,
+      helper.metadataFile,
+      truncate(oneLine(helper.description), DESCRIPTION_PREVIEW_MAX),
     ]);
     sections.push(table(["Slug", "Name", "Version", "File", "Description"], rows));
   }
 
   if (result.skipped.length > 0) {
-    const rows = result.skipped.map((s) => [s.slug, s.reason, s.detail ?? ""]);
+    const rows = result.skipped.map((skipped) => [
+      skipped.slug,
+      skipped.reason,
+      skipped.detail ?? "",
+    ]);
     sections.push(
       `Skipped (${result.skipped.length}):\n${table(["Slug", "Reason", "Detail"], rows)}`,
     );
@@ -105,12 +110,12 @@ const STATUS_GLYPH: Record<ValidationCheck["status"], string> = {
 
 /** Build a `ValidationReport` from a check list, deriving `ok`. */
 export function buildValidationReport(checks: ValidationCheck[]): ValidationReport {
-  return { checks, ok: checks.every((c) => c.status !== "fail") };
+  return { checks, ok: checks.every((check) => check.status !== "fail") };
 }
 
 /** Render a report as one glyph-prefixed line per check, then a summary. */
 export function renderValidationReport(slug: string, report: ValidationReport): string {
-  const lines = report.checks.map((c) => `${STATUS_GLYPH[c.status]} ${c.message}`);
+  const lines = report.checks.map((check) => `${STATUS_GLYPH[check.status]} ${check.message}`);
   const summary = report.ok
     ? `${slug}: all structural checks passed`
     : `${slug}: validation failed — see the ✗ lines above`;
@@ -185,6 +190,7 @@ export async function validateHelper(slug: string, helpersRoot: string): Promise
   }
 
   checks.push(...(await checkExecutables(dirPath)));
+  checks.push(...(await checkForms(slug, dirPath, helper.secrets)));
   return buildValidationReport(checks);
 }
 
@@ -303,4 +309,21 @@ export function registerHelpersCommands(program: Command): void {
       stream.write("\n");
       if (!report.ok) process.exitCode = 1;
     });
+}
+
+/** One check per form in the helper's `forms/` folder: valid (with its `/setup` line) or not. */
+async function checkForms(
+  slug: string,
+  dirPath: string,
+  secrets: readonly string[] | undefined,
+): Promise<ValidationCheck[]> {
+  const forms = await checkHelperForms(dirPath, secrets);
+  const validCount = forms.filter((form) => form.ok).length;
+  return forms.map((form): ValidationCheck => {
+    const params = form.ok ? Object.keys(form.definition.params ?? {}) : [];
+    const setup = setupCommand(slug, { name: form.name, params }, validCount === 1);
+    return form.ok
+      ? { status: "pass", message: `form "${form.name}" is valid; open it with: ${setup}` }
+      : { status: "fail", message: `form "${form.name}" isn't valid: ${form.problems.join("; ")}` };
+  });
 }

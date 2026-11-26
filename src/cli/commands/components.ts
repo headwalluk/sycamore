@@ -20,7 +20,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { Command } from "commander";
 
 import { config } from "../../config/index.js";
@@ -42,6 +42,8 @@ import {
 } from "../../components/operations.js";
 import { resolveComponentPaths } from "../../components/paths.js";
 import { publishComponent } from "../../components/publish.js";
+import { setupCommand } from "../../forms/helper-forms.js";
+import { tryResolveHelper } from "../../helpers/scan.js";
 import { kv, table, truncate } from "../format.js";
 
 const CLI_HOLDER = "cli";
@@ -307,6 +309,7 @@ export function registerComponentsCommands(program: Command): void {
           );
           console.log(`Installed ${outcome.slug} ${outcome.version}.`);
           if (outcome.movedAsideTo) console.log(`The previous copy is in ${outcome.movedAsideTo}.`);
+          await printSetupHints(outcome.slug, join(context.paths.helpersRoot, outcome.slug));
         });
       }),
     );
@@ -439,4 +442,19 @@ export function registerComponentsCommands(program: Command): void {
           }
         }),
     );
+}
+
+/** After an install, say how to open each of the helper's setup forms in chat. */
+async function printSetupHints(slug: string, dirPath: string): Promise<void> {
+  const outcome = await tryResolveHelper(slug, dirPath);
+  const forms = outcome.kind === "ok" ? (outcome.helper.forms ?? []) : [];
+  if (forms.length > 0) {
+    console.log("");
+    console.log(
+      `To set it up, type this in a chat with the agent (it opens a form for the details):`,
+    );
+    for (const form of forms) {
+      console.log(`  ${setupCommand(slug, form, forms.length === 1)}`);
+    }
+  }
 }

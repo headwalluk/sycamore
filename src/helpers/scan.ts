@@ -28,6 +28,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { log } from "../lib/log.js";
 import { getDefaultHelperScanCache } from "./cache.js";
+import { summariseHelperForms } from "../forms/helper-forms.js";
 import { parseHelperMetadata } from "./parse.js";
 import type {
   Helper,
@@ -122,7 +123,7 @@ export async function scanHelpers(helpersRoot: string): Promise<ScanResult> {
 
   cache.evictExcept(currentMetadataPaths);
 
-  helpers.sort((a, b) => a.slug.localeCompare(b.slug));
+  helpers.sort((left, right) => left.slug.localeCompare(right.slug));
   warnOnNameCollisions(helpers);
 
   const unknownFields = Array.from(unknownFieldSet).sort();
@@ -219,8 +220,10 @@ export async function tryResolveHelper(slug: string, dirPath: string): Promise<R
   }
 
   const successful = attempts.filter(
-    (a): a is { file: HelperMetadataFile; result: Extract<ParseResult, { kind: "success" }> } =>
-      a.result.kind === "success",
+    (
+      attempt,
+    ): attempt is { file: HelperMetadataFile; result: Extract<ParseResult, { kind: "success" }> } =>
+      attempt.result.kind === "success",
   );
 
   if (successful.length === 0) {
@@ -253,11 +256,11 @@ export async function tryResolveHelper(slug: string, dirPath: string): Promise<R
   // preference order) wins; emit an info-log naming the selection.
   if (successful.length > 1) {
     log.info("helpers: both README.md and SKILL.md valid — using README.md", { slug });
-    const chosen = successful.find((s) => s.file === "README.md");
+    const chosen = successful.find((attempt) => attempt.file === "README.md");
     if (chosen) {
       return {
         kind: "ok",
-        helper: chosen.result.helper,
+        helper: await withForms(chosen.result.helper),
         unknownFields: chosen.result.unknownFields,
       };
     }
@@ -266,7 +269,7 @@ export async function tryResolveHelper(slug: string, dirPath: string): Promise<R
   const only = successful[0];
   return {
     kind: "ok",
-    helper: only.result.helper,
+    helper: await withForms(only.result.helper),
     unknownFields: only.result.unknownFields,
   };
 }
@@ -279,10 +282,10 @@ export async function tryResolveHelper(slug: string, dirPath: string): Promise<R
  */
 function warnOnNameCollisions(helpers: Helper[]): void {
   const byName = new Map<string, string[]>();
-  for (const h of helpers) {
-    const existing = byName.get(h.name) ?? [];
-    existing.push(h.slug);
-    byName.set(h.name, existing);
+  for (const helper of helpers) {
+    const existing = byName.get(helper.name) ?? [];
+    existing.push(helper.slug);
+    byName.set(helper.name, existing);
   }
   for (const [name, slugs] of byName) {
     if (slugs.length > 1) {
@@ -292,4 +295,14 @@ function warnOnNameCollisions(helpers: Helper[]): void {
       });
     }
   }
+}
+
+/**
+ * Attach the helper's valid forms. Read on every scan rather than cached with the metadata, since
+ * the forms folder changes independently of the README. Invalid forms are left out here and
+ * reported by `sycamore helpers validate` and doctor.
+ */
+async function withForms(helper: Helper): Promise<Helper> {
+  const forms = await summariseHelperForms(helper.dirPath, helper.secrets);
+  return forms.length > 0 ? { ...helper, forms } : helper;
 }

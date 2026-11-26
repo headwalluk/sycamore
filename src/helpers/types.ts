@@ -7,6 +7,8 @@
  * frontmatter + a markdown body. See docs/helper-runbook.md.
  */
 
+import type { HelperFormSummary } from "../forms/helper-forms.js";
+
 /**
  * Raw frontmatter shape after YAML parse + type coercion. Only
  * `description` is required; everything else is optional.
@@ -65,6 +67,8 @@ export interface Helper {
   version: string;
   /** Markdown body (post-frontmatter content), agent reads via `file_read` when it needs detail. */
   bodyMarkdown: string;
+  /** Valid forms in `forms/*.json`, read fresh on each scan (never cached with the metadata). */
+  forms?: HelperFormSummary[];
 }
 
 /**
