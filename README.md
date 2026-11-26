@@ -1,6 +1,6 @@
 # Sycamore
 
-![Version](https://img.shields.io/badge/version-1.0.2-2e7d32)
+![Version](https://img.shields.io/badge/version-1.0.3-2e7d32)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A524.21-5fa04e?logo=node.js&logoColor=white)
 ![Self-hosted](https://img.shields.io/badge/self--hosted-yes-blueviolet)
