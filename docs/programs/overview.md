@@ -31,12 +31,12 @@ first. They are **independent axes** and you set them separately.
 **Schedule** is the _firing contract_: when does the next iteration start? You
 give exactly one of four timings when you create a program:
 
-| Timing (`program_create` arg)            | Kind of clock                                                                                                                       |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `schedule` (crontab, e.g. `0 7 * * 1-5`) | **Wall-clock.** Anchored to the clock, so an overrun skips the missed mark. "Every weekday at 7am."                                 |
-| `cadence_seconds` (e.g. `3600`)          | **Finish-to-start.** Waits N seconds _after_ each run finishes, so two runs never overlap. "Keep checking, ~hourly, never pile up." |
-| `run_at` (an ISO-8601 instant)           | **A single instant.** Fires once at that time. "Remind me at 18:30."                                                                |
-| `daydream: true`                         | **No clock.** The daydream timer runs it when the agent has been idle for a while. "Reflect on your notes when you're free."        |
+| Timing (`program_create` arg)            | Kind of clock                                                                                                                                                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `schedule` (crontab, e.g. `0 7 * * 1-5`) | **Wall-clock.** Anchored to the clock, so an overrun skips the missed mark. "Every weekday at 7am."                                                                                                                |
+| `cadence_seconds` (e.g. `3600`)          | **Finish-to-start.** The first run is immediate (and so is the first after a resume); after that it waits N seconds _after_ each run finishes, so two runs never overlap. "Keep checking, ~hourly, never pile up." |
+| `run_at` (an ISO-8601 instant)           | **A single instant.** Fires once at that time. "Remind me at 18:30."                                                                                                                                               |
+| `daydream: true`                         | **No clock.** The daydream timer runs it when the agent has been idle for a while. "Reflect on your notes when you're free."                                                                                       |
 
 Daydreams are for non-urgent work, and have their own page: [daydream.md](./daydream.md).
 
@@ -188,16 +188,18 @@ A program's status moves through `active` → (`paused` / `blocked`) →
 `completed` / `cancelled` / `failed`. The last three are **terminal**: the row
 stays for history but never runs again without operator action, and it's hidden
 from a default `program_list`. A failed _run_ doesn't change the program's
-status. The failure is recorded in its run history and the program is
-rescheduled as normal.
+status, with two exceptions: a `once` program completes whatever the outcome,
+and a run that hits the tool-round cap blocks the program. Otherwise the failure
+is recorded in its run history and the program is rescheduled as normal. A reply
+cut off at the model's output limit counts as a failed run.
 
 Operators manage programs from outside chat with the `sycamore program …` admin
 CLI (`list`, `show`, `runs`, `create`, `update`, `pause`, `resume`, `cancel` and
 `delete`). `create` and `update` can read the prompt from a file (`--prompt-file`),
 so a prompt you wrote reaches the program word for word, rather than through the agent.
-**Pass `--owner <principal>` to `create`.** Without it the CLI picks the first
-principal in the database, which on a node that once ran in dev mode can be the
-`Developer` seed. The agent's `program_*` tools only see their own principal's
+**Pass `--owner <principal>` to `create` if you chat as someone other than the
+operator.** Without it the CLI uses the operator principal: the first real user
+principal created, never the `Developer` seed unless no other exists. The agent's `program_*` tools only see their own principal's
 programs, so a program owned by the wrong principal is invisible to it in chat.
 `update` can't change the owner, so get it right first time.
 Terminal rows are removed two ways: on demand with `sycamore program delete`, or

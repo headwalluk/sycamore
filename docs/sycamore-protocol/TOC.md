@@ -1,7 +1,7 @@
 ---
 title: Chat-socket protocol reference
 summary: The Sycamore chat-socket protocol for client authors: transport and framing, the full set of client and server messages, and a Go cookbook. Self-contained; a client author shouldn't need the daemon source. The sycamore-client Go TUI is built against this set.
-updated: 2026-10-11
+updated: 2026-11-26
 ---
 
 # Chat-socket protocol: table of contents

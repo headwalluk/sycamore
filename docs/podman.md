@@ -19,7 +19,7 @@ Why bother? The container gives each agent its own filesystem, its own users and
 - **An Anthropic API key.** An OpenRouter key is optional.
 - **An SSH key pair.** The script uses `~/.ssh/id_ed25519.pub` if you have one.
 
-`scripts/bootstrap.sh` checks all of this on a fresh machine and, on Debian or Ubuntu, offers to install what's missing (Podman, its rootless helpers and git, through `sudo apt-get`). `--check` only reports. It also says whether Node is there and new enough, which only matters for a bare-metal install or working on Sycamore.
+`scripts/bootstrap.sh` checks the software on a fresh machine (Podman and its version, git, `uidmap`, subuid/subgid ranges, `podman info`, cgroups v2; not disk space, the SSH key, the architecture or systemd) and, on Debian or Ubuntu, offers to install what's missing (Podman, its rootless helpers and git, through `sudo apt-get`). `--check` only reports. It also says whether Node is there and new enough, which only matters for a bare-metal install or working on Sycamore.
 
 ## Quick start
 
@@ -82,13 +82,13 @@ Then it:
 
 1. Writes the agent's setup into `~/.config/sycamore-podman/<name>/` and a Quadlet unit into `~/.config/containers/systemd/sycamore-<name>.container`.
 2. Starts the container (`systemctl --user start sycamore-<name>`) and waits for systemd inside it.
-3. Runs the agent's setup as the agent's user: `sycamore init`, your keys through `sycamore provider set-key` (sent on stdin, so they never appear in a command line), the agent's name in `SOUL.md`, `[chat] operators` set to your login, housekeeping switched on with the targets [installation.md](./installation.md) recommends for day one, `sycamore db migrate`, your principal and contact with your login attached, the `reflections` program for the inner monologue, then the daemon and both memory timers.
+3. Runs the agent's setup as the agent's user: `sycamore init`, your keys through `sycamore provider set-key` (sent on stdin, so they never appear in a command line), the agent's name in `SOUL.md`, `[chat] operators` set to your login, housekeeping switched on with the targets [installation.md](./installation.md) recommends for day one plus `backup`, `sycamore db migrate`, your principal and contact with your login attached, the `reflections` program for the inner monologue, then the daemon and both memory timers.
 4. Waits for the chat socket.
 5. Adds the container's SSH host key to `~/.ssh/known_hosts`, read straight from the container.
 6. Builds `sycamore-tui` in a throwaway Go container and installs it in `~/.local/bin/`, unless it's already there.
 7. Adds an `[instance.<name>]` to `~/.config/sycamore-client/config.toml`.
 
-For a script, every answer has an option, and `--yes` stops it asking: `--name`, `--anthropic-key-file`, `--openrouter-key-file`, `--ssh-key`, `--person-name`, `--port`, plus `--image`, `--person-login`, `--memory` (default `2g`), `--no-tui`, `--rebuild-tui`, `--bin-dir`, `--known-hosts` and `--client-config`. Key files are read once and never copied.
+For a script, every answer has an option, and `--yes` stops it asking: `--name`, `--anthropic-key-file`, `--openrouter-key-file`, `--ssh-key`, `--person-name`, `--port`, plus `--image`, `--person-login`, `--memory` (default `2g`), `--no-tui`, `--rebuild-tui`, `--bin-dir`, `--known-hosts`, `--client-config`, and `--client-repo` / `--client-ref` for building the TUI from another repository or ref. The name must start with a letter and be at most 31 characters. Without `--ssh-key` the script tries `id_ed25519`, then `id_ecdsa`, then `id_rsa`. Key files are read once and never copied.
 
 The agent starts with the stock `SOUL.md` apart from its name. Fill in who it works with and what it's for the same way as on any other install: edit the file (`sycamore-podman shell <name>`, then `nano ~/.sycamore/SOUL.md`), or tell the agent and let it propose the change.
 

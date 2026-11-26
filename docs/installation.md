@@ -127,7 +127,7 @@ sycamore init
 
 This does the following:
 
-1. Refuses early if the system isn't ready (no systemd, Node version too old, `/var/sycamore/` missing or not writable, agent user not in the `sycamore` group, …). The error message tells you exactly what's wrong.
+1. Refuses early if the system isn't ready (no systemd, Node older than 22, `/var/sycamore/` missing or not writable, agent user not in the `sycamore` group, an existing `~/.sycamore/` that isn't yours or isn't mode `0700`, …). The error message tells you exactly what's wrong.
 2. Creates `~/.sycamore/` at mode `0700` (owner-only).
 3. Drops template files into place: `SOUL.md` (the agent's identity), `SAFETY.md` (operator-owned safety rules), `sycamore.toml` (the operator-facing config, mode `0600`), the memory directory structure with a starter `core.md`, and an avatar image. It also creates the runtime directories under `~/.sycamore/`, so the CLI works before the daemon has ever started.
 4. Drops the systemd user units into `~/.config/systemd/user/`: `sycamore.service` (the daemon), plus two timer pairs. One pair, `sycamore-dream.service` and `sycamore-dream.timer`, runs nightly memory consolidation. The other, `sycamore-housekeeping.service` and `sycamore-housekeeping.timer`, tidies memory and bios (see Step 11). Init installs the units but doesn't enable them. It writes them for the install it's running from: `ExecStart` points at the `sycamore` commands it found, and the units' `PATH` includes `~/.local/bin` and the directory of the `node` it ran under. So helpers run through `shell_exec` can find anything you install with `npm install -g`, and an nvm install works too. Re-running init never overwrites an installed unit. If one differs from what init would write, init says so, and `sycamore init --rewrite-units` replaces it, keeping the old file beside it. Put your own changes in a drop-in (`systemctl --user edit sycamore`) rather than the unit itself, and a rewrite leaves them alone.
@@ -140,11 +140,11 @@ You'll see the next-steps block at the end. The rest of this guide walks through
 Sycamore needs at least one LLM provider. The quickest way is `provider set-key`, which reads the key from stdin so it never lands in your shell history:
 
 ```bash
-sycamore provider set-key anthropic
+cat | sycamore provider set-key anthropic
 # paste the key, press Enter, then Ctrl-D
 ```
 
-Use `openrouter` instead of `anthropic` for an OpenRouter key. To do it by hand instead, open the TOML in your editor:
+The command won't read a key typed straight at it, so pipe it in (as above) or pass `--from-file <path>`. Use `openrouter` instead of `anthropic` for an OpenRouter key, and add `--replace` to change a key that's already set. To do it by hand instead, open the TOML in your editor:
 
 ```bash
 ${EDITOR:-nano} ~/.sycamore/sycamore.toml
@@ -316,6 +316,6 @@ After install:
 
 **`FATAL: … sycamore.toml has unsafe file permissions`.** Run `chmod 0600 ~/.sycamore/sycamore.toml`. The TOML contains your provider API key; loose perms would expose it.
 
-**`Provider "…" is not configured`.** You haven't added an API key for the named provider. See step 5.
+**`Alias validation failed`** in the journal, or **`Provider "…" is not configured`.** No API key for the provider the model aliases use, so the daemon won't start. See step 5.
 
-**The agent is running but not responding to chat.** Check `journalctl --user -u sycamore -f` for errors. Most often: a missing or invalid API key.
+**The agent is running but not responding to chat.** Check `journalctl --user -u sycamore -f` for errors. Most often: an invalid API key.

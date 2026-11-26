@@ -1,6 +1,6 @@
 ---
 title: Sycamore documentation
-summary: The bundled operator + agent documentation: installation, the full sycamore.toml configuration reference, the admin-CLI reference, how memory/programs/media/activity work, connecting to MCP servers, and the chat-socket protocol for client authors. Reviewed against the code 2026-10-11; for anything not covered, prefer `sycamore <command> --help` over guessing.
+summary: The bundled operator + agent documentation: installation, the full sycamore.toml configuration reference, the admin-CLI reference, how memory/programs/media/activity work, connecting to MCP servers, and the chat-socket protocol for client authors. Reviewed against the code 2026-11-26; for anything not covered, prefer `sycamore <command> --help` over guessing.
 updated: 2026-11-26
 ---
 

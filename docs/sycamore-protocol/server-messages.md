@@ -265,7 +265,7 @@ Reply to [`conversations`](./client-messages.md#conversations). The caller's con
 }
 ```
 
-- `conversations`: newest-first. `title` is null for a not-yet-titled conversation.
+- `conversations`: newest-first. A conversation that hasn't been auto-titled yet usually has a placeholder title (`new` stores a localised one, and a conversation a `chat` created takes the start of its first message); `title` can still be null for one created another way.
 - `turn_count`: completed turns only (in-flight excluded); a rough size indicator for a switcher.
 - Which conversations appear depends on two operator settings: program iteration threads only with `[chat] show_program_conversations`, and the agent's inner monologues (read-only) only with `[chat] show_monologue_conversations`. There's no field marking a monologue; its title starts "Inner monologue".
 - `has_more`: true when older conversations exist. Page on by sending the last item's `updated_at` as the next request's `before_updated_at`.
@@ -377,6 +377,11 @@ Emitted on:
 - `chat` naming an image path the conversation's model can't accept, or a model whose provider isn't configured.
 - A refused `attachment_fetch`, with `attachment_id` set (see [client-messages.md#attachment_fetch](./client-messages.md#attachment_fetch)). This is the only error that carries an id.
 - Any thrown exception during `chat` dispatch: the message is the raw exception text from the provider, tool, or DB layer.
+- A conversation with four messages already waiting behind a running turn (`"This conversation is busy with other messages. Try again in a moment."`).
+- Too many messages running at once, on the connection or across the daemon (`"Too many requests are still running on this connection. Wait for some replies, then try again."`, `"The agent is handling too many requests right now. Try again shortly."`). See [overview.md](./overview.md).
+- A line longer than the daemon accepts (`"That message is too large to send."`).
+- A message that arrives while the daemon is stopping (`"The agent is shutting down."`), or an unexpected failure in a handler (`"Internal error handling that message"`; the detail is in the daemon's log).
+- A refused `upload` (see [client-messages.md#upload](./client-messages.md#upload)).
 - A failure building `welcome` after a successful auth (`"Failed to load session"`). No `welcome` follows, but the connection is authenticated and stays open.
 - Production-only auth refusal (`"Connection rejected: …"`, or `"Authentication failed."` when the peer credentials can't be read), followed immediately by socket close.
 
@@ -785,7 +790,7 @@ interface CanonicalUsage {
 - `conversation_id`: the conversation this turn belongs to. May differ from what the client supplied if the client sent no `conversation_id` and the daemon auto-resumed or auto-created one.
 - `turn_id`: the daemon's id for this turn. Useful for cross-referencing with capture files / database rows.
 - `content`: **the model's content from every round of the tool loop, in order.** Not just the final assistant message. If the LLM called a tool, the array will contain `text` and `tool_use` blocks from the first round, then more `text` / `tool_use` from the next round, and so on, ending with the final answer. Tool results are not included: the daemon stores them but doesn't send them. Render in array order; the interleaving is meaningful.
-- `stop_reason`: typically `"end_turn"`. May also be `"max_tokens"`, `"stop_sequence"`, or null. `"tool_use"` normally never appears here because the daemon loops on `tool_use` and only returns when the loop terminates. The exception is a turn that hits the tool-round cap (`[chat].max_tool_rounds`): the last model call's stop reason is passed through as it is, with any unexecuted `tool_use` blocks stripped.
+- `stop_reason`: typically `"end_turn"`. May also be `"max_tokens"`, `"stop_sequence"`, or null. When the model's reply is cut off at its output limit, the daemon asks it, in one more call, to say what was cut off; `content` ends with that explanation, and `stop_reason` and `model` come from that call, so they're usually `"end_turn"`. `stop_reason` stays `"max_tokens"` only if that extra call fails. `"tool_use"` normally never appears here because the daemon loops on `tool_use` and only returns when the loop terminates. The exception is a turn that hits the tool-round cap (`[chat].max_tool_rounds`): the last model call's stop reason is passed through as it is, with any unexecuted `tool_use` blocks stripped.
 - `model`: the actual model string the provider reported for the turn's last model call. May differ from the conversation's alias-resolved target (e.g. provider routing decisions, OpenRouter fallbacks).
 - `provider`: provider name (`"anthropic"`, `"openrouter"`, `"local"`, …).
 - `usage`: token counts, summed across every model call in the turn. **`camelCase` field names**, see the wire-format wart in [overview.md](./overview.md#wire-format-wart-naming-convention). `cacheReadTokens` and `cacheWriteTokens` are present when the provider supports prompt caching and reported numbers; absent otherwise.

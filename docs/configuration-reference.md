@@ -50,20 +50,27 @@ error, not a warning. If startup complains, fix the mode:
 chmod 600 ~/.sycamore/sycamore.toml
 ```
 
-**Everything is optional. Defaults are sensible.** A completely empty file
-boots a working node: the built-in model aliases, SQLite, the chat socket, and
-the HTTP listener off. It enables **no tools** beyond the always-on ones, so
+**Everything is optional except a provider. Defaults are sensible.** A file
+with nothing but a provider key (`[providers.anthropic] api_key`) boots a working
+node: the built-in model aliases, SQLite, the chat socket, and the HTTP listener
+off. With no provider at all it stops at startup, because the built-in aliases
+point at Anthropic models. It enables **no tools** beyond the always-on ones, so
 you'll want a `[tools] enabled` list. You uncomment and set only what you want
 to change. In the template, _every value shown is its default_. Copying a line
-verbatim changes nothing. The one exception is `[backup] dir`, which the
-template sets on purpose.
+verbatim changes nothing. The exceptions are `[backup] dir`, which the template
+sets on purpose, and the commented examples of settings with no default (such as
+`[memory.consolidation] threshold_pct = 40`).
 
-**Misconfiguration fails loudly.** A value of the wrong type, a number out of
-range, an alias pointing at a provider or model that doesn't exist: these
-throw **at startup**, with a message
-naming the problem. Sycamore would rather refuse to boot than run on a config
-it can't make sense of. There is no silent fallback to a default when you've
-set something invalid.
+**Misconfiguration fails loudly, mostly.** A value of the wrong type, a number
+out of range, an alias pointing at a provider that isn't configured: these
+throw **at startup**, with a message naming the problem. Sycamore would rather
+refuse to boot than run on a config it can't make sense of. A few settings are
+still checked less strictly and fall back to their default when given the wrong
+type (`[chat] auto_title_after_turns` and `auto_title_model`,
+`[memory.compression] enabled` and `model_alias`, `[memory] strategy`, and an
+alias's `temperature`, `top_p` and `max_tokens`), so `sycamore doctor` is worth
+running after an edit. An alias whose provider is configured but unreachable is
+a warning, not a failure.
 
 **Editing safely.** Edit the file, then restart the daemon
 (`systemctl --user restart sycamore`). There's no live reload. Config is read
@@ -177,7 +184,8 @@ instead, carrying a `base_url` rather than a key:
 
 ```toml
 # "myollamahost" here is just an example name YOU choose, name it after
-# the LAN host running the model. There are no reserved provider names.
+# the LAN host running the model. "anthropic" and "openrouter" are reserved:
+# a section with those names and a base_url isn't read as a local provider.
 [providers.myollamahost]
 base_url = "http://myollamahost.local:11434"   # ollama-native; we append /api/chat
 # protocol = "ollama-native"                   # only mode supported today
@@ -327,7 +335,8 @@ Tools worth knowing when choosing a set:
   `note_to_self`, which is on whenever `[monologue]` is enabled and doesn't
   exist otherwise, so listing it with the monologue off stops startup. And
   `backup_search`, `backup_restore` and `backup_create`, which are on whenever
-  `[backup] dir` is set and don't exist otherwise.
+  `[backup] dir` is set and don't exist otherwise. And `chat_attach`, which is on
+  whenever `[attachments] enabled = true`.
 - **MCP tools** (`<server>_<tool>`) **auto-enable** when their server is
   reachable. Do _not_ list them here.
 
@@ -384,9 +393,11 @@ api_key = "BSA-..."          # https://api.search.brave.com/
 # endpoint = "https://searx.local"   # no key: self-hosted
 ```
 
-Rate-limit controls (`min_interval_ms`, `rate_limit_retries`,
-`rate_limit_backoff_ms`) exist for operators hitting provider 429s. The defaults
-are fine until you do.
+Result counts (`default_max_results`, 10, and `hard_max_results`, 25) and the
+per-search `timeout_seconds` (15) can be changed; `[tools.web_search.brave]
+endpoint` points at a different Brave API address. Rate-limit controls
+(`min_interval_ms`, `rate_limit_retries`, `rate_limit_backoff_ms`) exist for
+operators hitting provider 429s. The defaults are fine until you do.
 
 ---
 
@@ -417,7 +428,8 @@ strategy = "standard-2026-04"
   but nothing reads it; `sycamore doctor` flags it so you can delete it.
 - **`[memory.compression]`**: a post-turn sweep that compresses older turns.
   `hot_buffer_size` (3) is how many recent turns stay raw for immediate
-  follow-up. Set 0 to compress everything. `enabled = true` by default.
+  follow-up. Set 0 to compress everything. `enabled = true` by default, and
+  `model_alias` (`fast`) is the model that does the compressing.
 - **`[memory.short_term]`** / **`[memory.long_term]`**: `max_size_kb` (and
   short-term `max_age_hours`) are still accepted but nothing reads them today;
   they've left the sample template, and `sycamore doctor` flags them.

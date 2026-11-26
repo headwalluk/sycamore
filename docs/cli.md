@@ -67,8 +67,9 @@ These hold across the whole CLI:
   `sycamore <group> <subcommand> --help` both work and are the authoritative,
   always-current source. When this doc and `--help` disagree, trust `--help`.
 - **Short-id prefixes.** Commands that take a conversation, program or
-  trigger `<id>` accept a unique leading prefix of the UUID, not just
-  the full id. Contacts take the full id or the slug, API keys take the key id
+  trigger `<id>` accept a leading prefix of the UUID, not just the full id.
+  `program` refuses an ambiguous prefix; `conversation` and `trigger` act on the
+  first match, so give them a prefix long enough to be unique. Contacts take the full id or the slug, API keys take the key id
   `apikey list` shows, and principals take the full id. Use `list` to find one.
 - **`--force` confirms.** There are no interactive prompts. Destructive
   subcommands (`delete`, `revoke`, `restore`, …) refuse to act until you re-run
@@ -152,7 +153,7 @@ Keys are bearer tokens for `POST /events` on the HTTP listener, which is off by 
 | `conversation show <id>`                | Metadata + recent turns. `--turns <n>` (default 10).                                                                                                                                                                                              |
 | `conversation rename <id> [title...]` ✎ | Rename; omit the title to auto-summarise from the opening turns.                                                                                                                                                                                  |
 | `conversation locale <id> [locale]` ✎   | Set/clear the BCP-47 locale (e.g. `en-GB`); omit to clear.                                                                                                                                                                                        |
-| `conversation set-model <id> <alias>` ✎ | Set the conversation's model alias for any conversation (operators can set it even where a contact can't `/model`).                                                                                                                               |
+| `conversation set-model <id> <alias>` ✎ | Set any conversation's model alias from the host. Aliases only, unlike `/model`, which also takes `provider/model`.                                                                                                                               |
 | `conversation close <id>` ✎             | Finalize: drain the unconsolidated tail into short-term memory and mark closed. `--discard-memory` keeps the tail out of memory instead (turns already in memory are unaffected). A failed drain leaves the conversation open and exits non-zero. |
 
 ### Chatting with the agent
@@ -325,7 +326,9 @@ sycamore provider set-key anthropic --from-file /run/secrets/anthropic_api_key
 ```
 
 By hand, without the key landing in your shell history: run
-`sycamore provider set-key anthropic`, paste the key, press Enter, then Ctrl-D.
+`cat | sycamore provider set-key anthropic`, paste the key, press Enter, then
+Ctrl-D. The command refuses a key typed straight at it, so it has to come
+through a pipe or `--from-file`; `--replace` changes a key that's already set.
 If it refuses because the table is laid out in a way it doesn't edit (dotted
 keys or an inline table), nothing is changed; edit the file by hand.
 
@@ -371,10 +374,11 @@ Needs `[hub] url` in `sycamore.toml`. A component is named `helper/<slug>` or ju
 
 `sycamore doctor [--since <version>] [--all] [--live] [--json]` checks this
 agent's config and setup and says how to fix what's wrong: config permissions,
-whether the daemon would start, unknown and retired settings (typos included),
+whether the daemon's config loads, unknown and retired settings (typos included),
 settings added in recent versions, the model aliases, the database and its
-migrations, the operator principal, memory upkeep, helper frontmatter and
-leftovers from removed subsystems. It changes nothing, and it runs even when the
+migrations, the operator principal, memory upkeep, helper frontmatter, the
+service units (including the `PATH` helpers run with), backups, attachments,
+editor temp files, context TOCs and leftovers from removed subsystems. It changes nothing, and it runs even when the
 config is too broken for the daemon to start. Exit status 0 with no errors, 1
 with errors, 2 if it couldn't run. Run it after every upgrade. See
 [`doctor.md`](./doctor.md).
@@ -383,9 +387,11 @@ with errors, 2 if it couldn't run. Run it after every upgrade. See
 
 `sycamore init [-y|--yes] [--rewrite-units]` ✎ provisions `~/.sycamore/` for
 first run (idempotent, safe to re-run). It runs before the config exists,
-reports what it wrote vs skipped, and prints next steps (edit the TOML,
-`database migrate`, create your operator principal + contact, start the service,
-enable linger, the dream timer). `--yes` skips interactive prompts (reserved for
+reports what it wrote vs skipped, and prints next steps (add a provider key
+with `provider set-key` or by editing the TOML, `db migrate`, create your
+operator principal, which also creates your contact, attach your login to it with
+`contact add-id`, create the `reflections` program for the inner monologue,
+start the service, enable linger, and optionally the dream timer). `--yes` skips interactive prompts (reserved for
 future use).
 
 It also installs the systemd user units, written for the install it's running

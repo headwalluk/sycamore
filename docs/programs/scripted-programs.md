@@ -72,7 +72,7 @@ Files holding people's details (raw exports, working CSVs) are deleted once the 
 
 ### 8. A short program prompt
 
-The prompt runs the script and reports back. Nothing else. Use `model_alias = "fast"` and `delivery_mode = "silent"`, and set `max_iteration_seconds` above the script's own timeout.
+The prompt runs the script and reports back. Nothing else. Use `model_alias = "fast"` and `delivery_mode = "silent"`. The run's time is bounded by `shell_exec`'s `timeout_seconds` on the script's call (and the program's tool-round cap), so set that above the script's own timeout; `max_iteration_seconds` isn't enforced.
 
 ```text
 Run the monthly sales report for last calendar month. Do exactly this and nothing else:

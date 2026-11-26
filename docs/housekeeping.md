@@ -40,7 +40,7 @@ sycamore vault restore address-book/jane-doe.md <when>   # roll the live file ba
 
 ### Pruning
 
-Each time housekeeping or `sycamore catalog` snapshots a file, it prunes that file's old versions: delete versions older than `retention_days`, but always keep at least `min_keep` of the most recent regardless of age. There's no separate sweep, so a file nothing rewrites keeps its versions.
+Each time housekeeping, the dream or `sycamore catalog` snapshots a file, it prunes that file's old versions: delete versions older than `retention_days`, but always keep at least `min_keep` of the most recent regardless of age. There's no separate sweep, so a file nothing rewrites keeps its versions.
 
 ```toml
 [vault]
@@ -57,7 +57,7 @@ min_keep       = 10   # default, so quiet files never lose all their history
 ### Two gates bracket every tidy
 
 - **Eligibility (before the LLM call).** Only bios with real accretion are tidied, meaning at least `min_dream_sections` (default 3) `## Dream updates` sections. A short, new, or near-empty bio has nothing to collapse and is **left untouched**, so the pass can't restructure or mangle it.
-- **Entity-retention (after the LLM call, before writing).** The rewrite is **rejected** (original kept) unless the name, every email address, and the date of birth all survive. This is deliberately _not_ a "rejected if it shrank too much" gate. A good tidy is a large, intended shrink. What it guards against is information loss.
+- **Entity-retention (after the LLM call, before writing).** The rewrite is **rejected** (original kept) unless the name, every email address, and the birth year all survive. This is deliberately _not_ a "rejected if it shrank too much" gate. A good tidy is a large, intended shrink. What it guards against is information loss.
 
 ### Configuration
 
@@ -119,7 +119,7 @@ The dream writes one dated daily file into `~/.sycamore/memory/long-term/` each 
 It runs when more than `[memory.long_term].max_daily_files` dailies are waiting (14 by default; core demotion files don't count), and files the oldest `decant_batch_size` (4) per run, so a backlog drains over several nights. Each daily goes through two kinds of model call, and neither ever sees the whole library:
 
 1. **Routing**: the topic index and the daily's `###` sections. The model says which topic each section belongs to, whether it needs a new topic, or whether it's log-noise to drop.
-2. **Merging**: one call per destination topic, seeing only that topic and the new notes for it. The reply is the merged topic, with a fresh title and one-line summary for the index. A topic that would grow past `topic_max_tokens` (3,072) is split in two.
+2. **Merging**: one call per destination topic, seeing only that topic and the new notes for it. The reply is the merged topic, with a fresh title and one-line summary for the index. The merge is asked to keep the topic within `topic_max_tokens` (3,072); a topic that grows well past it is split, as described below.
 
 **The daily is its own progress record.** Each section is removed from the daily once it's merged, and the daily is deleted when nothing's left. If a merge fails, those sections stay put and the next run picks them up.
 
@@ -149,7 +149,7 @@ Six housekeeping domains aren't LLM tidies at all. They're fast, deterministic s
 - **`shell_output`**: reaps buffered `shell_exec` output files. Every command's stdout/stderr is saved to an owner-private file under `<data>/shell-output/`, so the agent can re-read large output without re-running the command, and it's auditable. This sweep deletes those files once they age past the retention window. The buffer dir is pure scratch, so the cap is in **hours**, not days.
 - **`captures`**: reaps request/response captures (see `[capture]` in the [configuration reference](./configuration-reference.md#capture-debugging)) older than the retention window, a week by default. Captures are large, full copies of every captured request, and unpruned they grow without limit: one node collected 623 MB in five months.
 - **`self_notes`**: for the [inner monologue](./programs/monologue.md). Deletes `note_to_self` notes the monologue has already read once they're older than the retention window (14 days by default), logs a summary of the last 24 hours (notes written, read and waiting), and warns if unread notes are more than two days old, which means the monologue program isn't running.
-- **`tempfiles`**: deletes the backup (`SOUL.md~`, `core.md.~3~`) and auto-save (`#core.md#`) files an editor leaves behind, once they're older than the retention window (24 hours by default, so a backup from an edit you're still working on is left alone). It looks in `~/.sycamore` (which holds memory and the address book unless you've moved them), and in helpers, and never in the data directory, your projects or the rest of your home. It deletes regular files only and never follows a symlink. Each file it deletes is logged by name. It matters most for `sycamore.toml~`, which is a second copy of every key in your config. Emacs's `.#file` lock links are left alone, because a live one looks the same as a stale one. `sycamore doctor` lists any leftovers it finds, whether or not this target is on.
+- **`tempfiles`**: deletes the backup (`SOUL.md~`, `core.md.~3~`) and auto-save (`#core.md#`) files an editor leaves behind, once they're older than the retention window (24 hours by default, so a backup from an edit you're still working on is left alone). It looks in `~/.sycamore`, the memory and address-book directories (wherever you've put them), handlers and helpers, and never in the data directory, your projects or the rest of your home. It deletes regular files only and never follows a symlink. Each file it deletes is logged by name. It matters most for `sycamore.toml~`, which is a second copy of every key in your config. Emacs's `.#file` lock links are left alone, because a live one looks the same as a stale one. `sycamore doctor` lists any leftovers it finds, whether or not this target is on.
 
 ```toml
 [housekeeping]
@@ -218,7 +218,7 @@ systemctl --user enable --now sycamore-housekeeping.timer
 systemctl --user list-timers sycamore-housekeeping.timer   # confirm it's scheduled
 ```
 
-The timer fires at **03:30** local time, half an hour after the dream's 03:00 default. The two share a lockfile, so if a long dream is still running, housekeeping **waits** for it rather than overlapping. Change the time with a drop-in (`~/.config/systemd/user/sycamore-housekeeping.timer.d/override.conf`), not by editing the shipped unit.
+The timer fires at **03:30** local time, half an hour after the dream's 03:00 default. The two share a lockfile, so if a long dream is still running, housekeeping waits for it, for up to 30 minutes, rather than overlapping. If the dream still holds the lock after that, the LLM tidies skip that night and say they couldn't acquire the lock. Change the time with a drop-in (`~/.config/systemd/user/sycamore-housekeeping.timer.d/override.conf`), not by editing the shipped unit.
 
 If `enabled` is left `false`, the timer still fires but the run is a clean no-op (it logs "Housekeeping is disabled" and exits successfully). So a scheduled-but-disabled housekeeping is harmless, not a failure.
 

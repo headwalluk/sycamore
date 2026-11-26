@@ -82,13 +82,12 @@ values plus the configured threshold and locale.
 
 ### `/new`
 
-Wraps up the old conversation and opens a fresh one. "Old" here means your most
-recently active conversation, which may not be the one you're looking at if
-you've switched threads. Before switching, if the old conversation has turns
-that haven't been folded into memory yet, it runs a **finalising consolidation
-pass** so nothing said in it is lost (on the CLI you'll see a brief "folding
-conversation into memory…" status while that LLM call runs). The new
-conversation then becomes the active thread for this client.
+Opens a fresh conversation at once. The one you're leaving (the one your client
+names, or else your most recent chat-socket conversation, never one from another
+surface) is then folded into memory in the background, so nothing said in it is
+lost and the new conversation's memory soon includes it. Your client may show a
+brief "folding conversation into memory…" note when that starts. A fold that
+fails is logged, and the nightly dream folds the conversation later.
 
 The old conversation isn't closed. It stays in your client's conversation list
 and you can switch back into it. To close one for good, use the client's delete

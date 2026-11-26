@@ -10,7 +10,7 @@ A reminder on naming: top-level field names are `snake_case` throughout this pro
 
 Every message that carries a `conversation_id` is checked before its handler runs. The conversation must belong to the connection's contact; anything else gets `error: "Conversation not found"`.
 
-The one exception is the agent's inner monologue. When the operator sets `[chat] show_monologue_conversations = true`, monologues appear in [`conversations`](#conversations) and can be read with [`history`](#history), [`info`](#info) and [`show_model`](#show_model). Any other message naming a monologue (`chat`, `park`, `finalize`, `rename`, `set_model`) gets `error: "The inner monologue is read-only. Nobody can send messages into it."` With the setting off, a monologue id is treated like any other foreign id: `"Conversation not found"`.
+The one exception is the agent's inner monologue. When the operator sets `[chat] show_monologue_conversations = true`, monologues appear in [`conversations`](#conversations) and can be read with [`history`](#history), [`info`](#info) and [`show_model`](#show_model). Any other message naming a monologue (`chat`, `new`, `park`, `finalize`, `rename`, `set_model`, `upload`, `attachment_fetch`, …) gets `error: "The inner monologue is read-only. Nobody can send messages into it."`, with `attachment_id` set when it answers an `attachment_fetch`. With the setting off, a monologue id is treated like any other foreign id: `"Conversation not found"`.
 
 ---
 
@@ -48,6 +48,10 @@ On refusal: one [`error`](./server-messages.md#error) whose `attachment_id` is t
 - `"robot.png has changed since it was attached, so it wasn't sent."`
 - `"Conversation not found"` (a conversation the caller can't see)
 - `"This agent doesn't send attachments."` (attachments are off)
+- `"robot.png is no longer available."` (the stored copy went missing before its expiry)
+- `"An attachment_fetch needs conversation_id and attachment_id."`
+- `"Something went wrong reading that attachment."` (an unexpected failure on the daemon; it's logged)
+- `"The inner monologue is read-only. Nobody can send messages into it."` (a monologue `conversation_id`)
 
 The file can be several megabytes, so `attachment_data` can be a long line: up to `welcome.agent.attachments.max_bytes` in base64, plus the JSON around it.
 
@@ -361,7 +365,7 @@ One [`models_list`](./server-messages.md#models_list). The `current` field is th
 
 Start a fresh conversation. The daemon creates it and replies at once with [`new_conversation`](./server-messages.md#new_conversation): there's no wait.
 
-Then, in the background, it folds the conversation being left into short-term memory, so the new conversation's memory soon includes what was said there. The fold waits for any turn still running in that conversation, as [`park`](#park) does, and sends one [`finalizing`](./server-messages.md#finalizing) when it starts, if there's anything to fold. That arrives after `new_conversation`; a client can show it quietly or ignore it.
+Then, in the background, it folds the conversation being left into short-term memory, so the new conversation's memory soon includes what was said there. The fold waits for any turn still running in that conversation, as [`park`](#park) does. If there's anything to fold, the daemon sends one [`finalizing`](./server-messages.md#finalizing) first, which can arrive while that earlier turn is still finishing. It always comes after `new_conversation`; a client can show it quietly or ignore it.
 
 `conversation_id` names the conversation being left: send the one the client is showing. Without it, the daemon folds the principal's most recently updated open socket conversation, never one from another surface. A client with a switcher should always send it.
 
@@ -376,7 +380,7 @@ Then, in the background, it folds the conversation being left into short-term me
 }
 ```
 
-Daemons before 1.0.4 ignore `conversation_id`, so it's safe to send to any version.
+Daemons before 1.0.4 don't use `conversation_id` to choose what to fold, but they still check it belongs to the caller, as for every message, so send one the client owns. They also fold before replying, so `finalizing` comes _before_ `new_conversation` and the reply can take several seconds. A client that works with any version should accept the two in either order.
 
 ### Example
 
@@ -428,6 +432,7 @@ Three outcomes, and a client should keep them distinct:
 - **Drained.** `conversation_parked` with `parked: true` and `turns_parked > 0`.
 - **Nothing to do.** `conversation_parked` with `parked: false` and `turns_parked: 0`. Everything was already consolidated. A successful no-op, and no `finalizing` precedes it.
 - **Failed.** One [`error`](./server-messages.md#error). The turns are still live and unconsolidated; the operator can retry.
+- **No conversation.** With no `conversation_id` and no conversation to fall back to, one `error`: `"No conversation selected."`
 
 The third case is the one worth care. The daemon deliberately does **not** report a failed drain as `parked: false`, because the reason to park is to be told the content is safely in memory, and "nothing happened" must not read as "nothing to do". Don't collapse the two in your UI either.
 
@@ -612,3 +617,7 @@ On refusal: one [`error`](./server-messages.md#error) whose `message` can be sho
 - `"The virus scanner couldn't check that file, so it was not saved. Please try again later."`
 - `"The file didn't arrive intact. Please try again."` (bad base64 or a checksum mismatch)
 - `"This agent doesn't accept files."` (uploads are off)
+- `"That file is empty."`
+- `"Robin doesn't accept files without an extension."`
+- `"An upload needs conversation_id, filename, data and sha256."`
+- `"Something went wrong saving that file, so it was not saved."` (an unexpected failure on the daemon; it's logged)

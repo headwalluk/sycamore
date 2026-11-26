@@ -56,7 +56,7 @@ type Usage struct {
 type ClientMessage struct {
     Type            string `json:"type"`
     Message         string `json:"message,omitempty"`           // chat
-    ConversationID  string `json:"conversation_id,omitempty"`   // chat, info, set_model, show_model, rename, park, finalize, history
+    ConversationID  string `json:"conversation_id,omitempty"`   // chat, new, info, set_model, show_model, rename, park, finalize, history, upload, attachment_fetch
     Memory          string `json:"memory,omitempty"`            // finalize: "fold" (default) or "discard"
     Progress        bool   `json:"progress,omitempty"`          // chat
     Action          string `json:"action,omitempty"`            // capture
@@ -65,6 +65,10 @@ type ClientMessage struct {
     BeforeSequence  *int   `json:"before_sequence,omitempty"`   // history
     Limit           int    `json:"limit,omitempty"`             // history, conversations
     BeforeUpdatedAt string `json:"before_updated_at,omitempty"` // conversations
+    Filename        string `json:"filename,omitempty"`          // upload
+    Data            string `json:"data,omitempty"`              // upload: base64, no data: prefix
+    SHA256          string `json:"sha256,omitempty"`            // upload: lowercase hex of the decoded bytes
+    AttachmentID    string `json:"attachment_id,omitempty"`     // attachment_fetch
 }
 
 // ── Server → Client (one struct per kind, dispatch on Type) ────────
@@ -82,13 +86,34 @@ type Welcome struct {
 }
 
 type Agent struct {
-    Name            string       `json:"name"`
-    DisplayName     string       `json:"display_name,omitempty"`
-    Tagline         string       `json:"tagline,omitempty"`
-    AccentColor     string       `json:"accent_color,omitempty"` // "#RRGGBB"
-    Avatar          *AgentAvatar `json:"avatar,omitempty"`
-    SycamoreVersion string       `json:"sycamore_version,omitempty"`
-    Capabilities    []string     `json:"capabilities"`
+    Name            string            `json:"name"`
+    DisplayName     string            `json:"display_name,omitempty"`
+    Tagline         string            `json:"tagline,omitempty"`
+    AccentColor     string            `json:"accent_color,omitempty"` // "#RRGGBB"
+    Avatar          *AgentAvatar      `json:"avatar,omitempty"`
+    SycamoreVersion string            `json:"sycamore_version,omitempty"`
+    Capabilities    []string          `json:"capabilities"`
+    Uploads         *AgentUploads     `json:"uploads,omitempty"`     // only with the `upload` capability
+    Attachments     *AgentAttachments `json:"attachments,omitempty"` // only with the `attachments` capability
+}
+
+type AgentUploads struct {
+    MaxBytes   int      `json:"max_bytes"`
+    Extensions []string `json:"extensions"` // lower case, no dot
+}
+
+type AgentAttachments struct {
+    MaxBytes int `json:"max_bytes"` // size your read buffer from this (see §2)
+}
+
+type AttachmentInfo struct {
+    ID        string `json:"id"`
+    Filename  string `json:"filename"`
+    Mime      string `json:"mime"`
+    SizeBytes int    `json:"size_bytes"`
+    SHA256    string `json:"sha256"`
+    ExpiresAt string `json:"expires_at"` // UTC ISO
+    Expired   bool   `json:"expired"`    // listed, but can no longer be fetched
 }
 
 type AgentAvatar struct {
@@ -100,20 +125,41 @@ type AgentAvatar struct {
 }
 
 type Response struct {
-    Type           string         `json:"type"`
-    ConversationID string         `json:"conversation_id"`
-    TurnID         string         `json:"turn_id"`
-    Content        []ContentBlock `json:"content"`
-    StopReason     *string        `json:"stop_reason"`
-    Model          string         `json:"model"`
-    Provider       string         `json:"provider"`
-    Usage          Usage          `json:"usage"`
-    ElapsedMS      int            `json:"elapsed_ms"`
+    Type           string           `json:"type"`
+    ConversationID string           `json:"conversation_id"`
+    TurnID         string           `json:"turn_id"`
+    Content        []ContentBlock   `json:"content"`
+    Attachments    []AttachmentInfo `json:"attachments,omitempty"` // files attached during the turn
+    StopReason     *string          `json:"stop_reason"`
+    Model          string           `json:"model"`
+    Provider       string           `json:"provider"`
+    Usage          Usage            `json:"usage"`
+    ElapsedMS      int              `json:"elapsed_ms"`
 }
 
 type Error struct {
-    Type    string `json:"type"`
-    Message string `json:"message"`
+    Type         string `json:"type"`
+    Message      string `json:"message"`
+    AttachmentID string `json:"attachment_id,omitempty"` // set when it answers an attachment_fetch
+}
+
+type UploadSaved struct {
+    Type           string `json:"type"`
+    ConversationID string `json:"conversation_id"`
+    UploadID       string `json:"upload_id"`
+    Filename       string `json:"filename"` // the name it was saved under; may differ from the one sent
+    SavedPath      string `json:"saved_path"`
+    SizeBytes      int    `json:"size_bytes"`
+}
+
+type AttachmentData struct {
+    Type           string `json:"type"`
+    ConversationID string `json:"conversation_id"`
+    AttachmentID   string `json:"attachment_id"`
+    Filename       string `json:"filename"`
+    Mime           string `json:"mime"`
+    SHA256         string `json:"sha256"`
+    Data           string `json:"data"` // base64, no data: prefix: the whole file on one line
 }
 
 type Pong struct {
@@ -238,13 +284,14 @@ type HistoryPage struct {
 }
 
 type HistoryRecord struct {
-    Role      string         `json:"role"` // "user" | "assistant"
-    Content   []ContentBlock `json:"content"`
-    Sequence  int            `json:"sequence"`
-    TurnID    string         `json:"turn_id"`
-    CreatedAt string         `json:"created_at"`
-    Model     string         `json:"model,omitempty"`    // assistant only
-    Provider  string         `json:"provider,omitempty"` // assistant only
+    Role        string           `json:"role"` // "user" | "assistant"
+    Content     []ContentBlock   `json:"content"`
+    Sequence    int              `json:"sequence"`
+    TurnID      string           `json:"turn_id"`
+    CreatedAt   string           `json:"created_at"`
+    Model       string           `json:"model,omitempty"`       // assistant only
+    Provider    string           `json:"provider,omitempty"`    // assistant only
+    Attachments []AttachmentInfo `json:"attachments,omitempty"` // assistant only
 }
 
 type ConversationsList struct {
@@ -301,9 +348,11 @@ func Connect(socketPath string) (*Client, error) {
 
     scanner := bufio.NewScanner(conn)
     // Allow large messages — image-bearing responses can exceed the
-    // 64 KB default. Cap at a few MB; if anything is bigger, something
-    // is genuinely wrong.
-    scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+    // 64 KB default. The cap must fit the largest line the daemon sends:
+    // an attachment_data line carries a whole file in base64 (4/3 of
+    // welcome.agent.attachments.max_bytes, up to 64 MiB of file). The
+    // buffer only grows as far as a line needs, so a high cap costs nothing.
+    scanner.Buffer(make([]byte, 0, 64*1024), 96*1024*1024)
 
     return &Client{conn: conn, scanner: scanner}, nil
 }
@@ -711,7 +760,7 @@ GUI clients display inline. TUI clients typically render a placeholder `[image: 
 
 Image bytes can be large (multi-MB after base64 expansion). Two real implications:
 
-- **Buffer sizing.** Make sure `bufio.Scanner.Buffer` allows it. The default 64 KB will reject any meaningful image. The hello-world example sets 8 MB. That's enough for most cases, more if your operators routinely pass screenshots.
+- **Buffer sizing.** Make sure `bufio.Scanner.Buffer` allows it. The default 64 KB will reject any meaningful image. The biggest single line is an `attachment_data`, which carries a whole file in base64: 4/3 of `welcome.agent.attachments.max_bytes` (10 MiB by default, so about 13.4 MiB; at most 64 MiB, about 86 MiB). The hello-world example sets a 96 MiB cap, which covers the largest allowed. An 8 MiB cap fails on a default-sized attachment with `bufio.ErrTooLong`.
 - **Latency on large lines.** A message that carries 5 MB of image is going to land slower than a text-only one. The daemon writes the whole thing as one line; expect a noticeable delay before the whole line has arrived, especially over forwarded sockets.
 
 ---
