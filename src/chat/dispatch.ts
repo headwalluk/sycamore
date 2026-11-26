@@ -507,6 +507,7 @@ export async function executeTools(
   onToolEvent?: (event: ToolProgressEvent) => void,
 ): Promise<ToolResultBlock[]> {
   const results: ToolResultBlock[] = [];
+  await refreshRedactor(deps.flow);
 
   for (const block of toolUseBlocks) {
     onToolEvent?.({
@@ -616,6 +617,21 @@ async function executeOneTool(
       content: JSON.stringify({ error: msg }),
       is_error: true,
     };
+  }
+}
+
+/**
+ * Pick up secrets added to the store since the last batch. A failure leaves the redactor with the
+ * secrets it already holds, and is logged.
+ */
+async function refreshRedactor(flow: FlowKind): Promise<void> {
+  try {
+    await toolResultRedactor.refresh();
+  } catch (error) {
+    log.warn("dispatch: couldn't refresh the secrets to redact; using the ones already held", {
+      flow,
+      error,
+    });
   }
 }
 

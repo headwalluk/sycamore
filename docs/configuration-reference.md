@@ -790,9 +790,9 @@ It knows about:
 
 - every `api_key`, `password`, `passphrase`, `token` and `secret` value in
   `sycamore.toml`, in any table, and the password in `[database] connection`;
-- every secret in the store, loaded at startup, and any secret added, changed or
-  deleted after that (a secret set with `sycamore secret set` while the daemon
-  runs is added the first time the agent uses it).
+- every secret in the store, checked again before each batch of tool calls, so
+  one added with `sycamore secret set` while the daemon runs is covered from the
+  next tool call.
 
 It matches exact values, including a value escaped inside JSON. A value shorter
 than 8 characters isn't redacted, because it would match ordinary text. An

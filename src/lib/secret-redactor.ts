@@ -25,6 +25,7 @@ interface KnownSecret {
 /** Holds the secret values to look for, by label (`providers.anthropic.api_key`, `vulnz_password`). */
 export class SecretRedactor {
   private readonly secrets = new Map<string, KnownSecret>();
+  private refresher: (() => Promise<void>) | undefined;
 
   /**
    * Add a secret, or replace the values held under its label. Values too short to redact safely
@@ -45,6 +46,16 @@ export class SecretRedactor {
       this.secrets.delete(label);
     }
     return hasForms;
+  }
+
+  /** Set what `refresh` runs: the daemon syncs the secret store. */
+  setRefresher(refresher: () => Promise<void>): void {
+    this.refresher = refresher;
+  }
+
+  /** Bring the held secrets up to date, when a refresher is set. */
+  async refresh(): Promise<void> {
+    await this.refresher?.();
   }
 
   /** Forget a secret, for one that's been deleted. */

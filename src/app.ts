@@ -530,13 +530,18 @@ async function main(): Promise<void> {
 
   // Tool results are redacted of every known secret value before they're
   // stored or sent: the ones in sycamore.toml, and the store's, which the
-  // wrapper keeps in step as secrets are read, set and deleted.
+  // wrapper keeps in step, syncing before each batch of tool calls.
   for (const secret of config.secrets.inConfig) {
     toolResultRedactor.add(secret.label, ...secret.values);
   }
   const secretsBackend =
     storeBackend && new RedactingSecretsBackend(storeBackend, toolResultRedactor);
-  const storeSecretsRedacted = secretsBackend ? await secretsBackend.preload() : 0;
+  const storeSecretsRedacted = secretsBackend ? await secretsBackend.sync() : 0;
+  if (secretsBackend) {
+    toolResultRedactor.setRefresher(async () => {
+      await secretsBackend.sync();
+    });
+  }
   log.info("tool results redact known secrets", {
     count: toolResultRedactor.size,
     fromConfig: config.secrets.inConfig.length,

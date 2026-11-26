@@ -855,4 +855,26 @@ describe("executeTools redacts known secrets", () => {
       toolResultRedactor.remove(label);
     }
   });
+
+  it("refreshes the secrets it holds before running a batch, so a newly stored one is caught", async () => {
+    const newSecret = "fake-set-while-running-0123";
+    toolResultRedactor.setRefresher(async () => {
+      toolResultRedactor.add("set_while_running", newSecret);
+    });
+    const registry = makeRegistry([makeEchoTool("plain", { stdout: newSecret })]);
+
+    try {
+      const results = await executeTools(
+        [{ type: "tool_use", id: "a", name: "plain", input: {} }],
+        { toolRegistry: registry, flow: "conversation", toolContext: baseContext },
+        allRegistered(registry),
+      );
+
+      expect(results[0].content).not.toContain(newSecret);
+      expect(results[0].content).toContain("[redacted secret: set_while_running]");
+    } finally {
+      toolResultRedactor.setRefresher(async () => {});
+      toolResultRedactor.remove("set_while_running");
+    }
+  });
 });
