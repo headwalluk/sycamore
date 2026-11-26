@@ -194,8 +194,12 @@ export const fileListTool: Tool<FileListInput, FileListOutput> = {
           modified_local: formatLocalTime(modifiedAt),
           modified_relative: formatRelativeTime(modifiedAt, now),
         });
-      } catch {
+      } catch (error) {
         // If we can't stat an individual entry, include it with minimal info.
+        log.debug("file_list: can't stat entry, listing it without details", {
+          path: entryPath,
+          error,
+        });
         entries.push({
           name,
           type: "other",

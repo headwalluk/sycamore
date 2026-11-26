@@ -95,6 +95,7 @@ export function tryValidateBcp47(tag: string | undefined | null): string | undef
   if (tag === undefined || tag === null) return undefined;
   try {
     return validateBcp47(tag);
+    // eslint-disable-next-line house/no-swallowed-catch -- an invalid tag reads as unset, by contract; the message only restates it
   } catch {
     return undefined;
   }

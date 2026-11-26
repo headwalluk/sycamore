@@ -148,8 +148,8 @@ export function requireScope(
     void db("api_keys")
       .where("key_id", keyId)
       .update({ last_used_at: new Date().toISOString() })
-      .catch(() => {
-        /* best-effort */
+      .catch((error: unknown) => {
+        log.warn("auth: couldn't record the key's last use", { keyId, error });
       });
 
     log.debug("auth: authenticated", {

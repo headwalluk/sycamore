@@ -43,6 +43,7 @@ import {
   type ProgramRow,
   type ProgramShape,
 } from "../../programs/types.js";
+import { rethrowUnlessSyntaxError } from "../../lib/expected-errors.js";
 
 /** One-line timing summary, terminology-strict (schedule vs cadence). */
 function timingSummary(p: ProgramRow): string {
@@ -96,7 +97,8 @@ function parseJsonArray(raw: string | null): string[] {
   try {
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) ? (parsed as string[]) : [];
-  } catch {
+  } catch (error) {
+    rethrowUnlessSyntaxError(error);
     return [];
   }
 }
@@ -107,7 +109,8 @@ function parseJsonObject(raw: string | null): Record<string, unknown> {
   try {
     const parsed = JSON.parse(raw) as unknown;
     return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
-  } catch {
+  } catch (error) {
+    rethrowUnlessSyntaxError(error);
     return {};
   }
 }

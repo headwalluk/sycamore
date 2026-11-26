@@ -17,6 +17,7 @@
 import { createRequire } from "node:module";
 import { log } from "../../lib/log.js";
 import { followRedirects, readBodyWithCap } from "./guarded-request.js";
+import { rethrowUnlessInvalidUrl } from "../../lib/expected-errors.js";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -109,7 +110,8 @@ export class RobotsCache {
     let parsed: URL;
     try {
       parsed = new URL(url);
-    } catch {
+    } catch (error) {
+      rethrowUnlessInvalidUrl(error);
       // Should not happen at this layer — the tool validates URLs first.
       return { allowed: true, reason: "invalid-url" };
     }

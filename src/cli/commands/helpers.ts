@@ -25,6 +25,7 @@ import { FILE_PERMISSIONS } from "../../constants.js";
 import { resolveDirectories } from "../../directories.js";
 import { scanHelpers, tryResolveHelper, type ScanResult } from "../../helpers/index.js";
 import { table, truncate } from "../format.js";
+import { errnoCode, rethrowUnlessErrno } from "../../lib/expected-errors.js";
 
 // ── Constants ─────────────────────────────────────────────────────
 
@@ -136,9 +137,10 @@ export async function validateHelper(slug: string, helpersRoot: string): Promise
   let isDir: boolean;
   try {
     isDir = (await stat(dirPath)).isDirectory();
-  } catch {
+  } catch (error) {
+    rethrowUnlessErrno(error, "ENOENT", "ENOTDIR", "EACCES");
     return buildValidationReport([
-      { status: "fail", message: `no helper directory at ${dirPath}` },
+      { status: "fail", message: `no helper directory at ${dirPath} (${errnoCode(error)})` },
     ]);
   }
   if (!isDir) {

@@ -32,6 +32,7 @@ import { parseTomlConfig } from "../../config/toml.js";
 import { FILE_PERMISSIONS, PERMISSION_BITS_MASK } from "../../constants.js";
 import { atomicWriteFileSync } from "../../lib/atomic-write.js";
 import { tomlBasicString } from "../onboard/toml.js";
+import { rethrowUnlessErrno } from "../../lib/expected-errors.js";
 
 /** Providers built into Sycamore, configured by an `api_key` alone. */
 export const KEYED_PROVIDERS = ["anthropic", "openrouter"] as const;
@@ -84,6 +85,7 @@ function loadsCleanly(text: string): boolean {
   try {
     parseTomlConfig(text);
     return true;
+    // eslint-disable-next-line house/no-swallowed-catch -- the message can quote a line holding an API key
   } catch {
     // The parse error can quote the offending line, which may hold a key,
     // so callers report a generic message and point at `sycamore doctor`.
@@ -104,6 +106,7 @@ export function withProviderKey(
   let raw: Record<string, unknown>;
   try {
     raw = parseToml(text) as Record<string, unknown>;
+    // eslint-disable-next-line house/no-swallowed-catch -- the message can quote a line holding an API key
   } catch {
     throw new Error("sycamore.toml doesn't parse as it is. Run `sycamore doctor` to see why.");
   }
@@ -161,6 +164,7 @@ function verified(text: string, provider: string, key: string): string {
   let raw: Record<string, unknown>;
   try {
     raw = parseToml(text) as Record<string, unknown>;
+    // eslint-disable-next-line house/no-swallowed-catch -- the message can quote a line holding an API key
   } catch {
     throw new Error(cantEdit);
   }
@@ -189,8 +193,11 @@ export function setProviderKey(opts: SetProviderKeyOptions): SetKeyOutcome {
   let mode: number;
   try {
     mode = statSync(opts.tomlPath).mode & PERMISSION_BITS_MASK;
-  } catch {
-    throw new Error(`${opts.tomlPath} doesn't exist. Run \`sycamore init\` first.`);
+  } catch (error) {
+    rethrowUnlessErrno(error, "ENOENT");
+    throw new Error(`${opts.tomlPath} doesn't exist. Run \`sycamore init\` first.`, {
+      cause: error,
+    });
   }
   if (mode !== TOML_MODE) {
     const want = `0${TOML_MODE.toString(8)}`;

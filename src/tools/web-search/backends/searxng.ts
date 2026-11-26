@@ -92,7 +92,10 @@ export function createSearXNGBackend(config: SearXNGBackendConfig): WebSearchBac
         });
 
         if (!response.ok) {
-          const body = await response.text().catch(() => "");
+          const body = await response.text().catch((error: unknown) => {
+            log.debug("web_search: couldn't read the searxng error body", { error });
+            return "";
+          });
           if (response.status === 429) {
             return {
               ok: false,

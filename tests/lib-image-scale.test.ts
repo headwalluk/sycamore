@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { scaleImageForLLM, DEFAULT_MAX_EDGE } from "../src/lib/image-scale.js";
+import { rethrowUnlessErrno } from "../src/lib/expected-errors.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -21,7 +22,8 @@ async function imageMagickAvailable(): Promise<boolean> {
   try {
     await execFileAsync("convert", ["-version"]);
     return true;
-  } catch {
+  } catch (error) {
+    rethrowUnlessErrno(error, "ENOENT");
     return false;
   }
 }

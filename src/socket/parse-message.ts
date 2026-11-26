@@ -14,6 +14,7 @@
  */
 
 import type { ClientMessage } from "./types.js";
+import { rethrowUnlessSyntaxError } from "../lib/expected-errors.js";
 
 export type ParsedClientMessage =
   { ok: true; message: ClientMessage } | { ok: false; error: string };
@@ -85,8 +86,9 @@ export function parseClientMessage(raw: string): ParsedClientMessage {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch {
+  } catch (error) {
     // Not logged: the caller logs every refusal this function returns.
+    rethrowUnlessSyntaxError(error);
     return { ok: false, error: "Invalid JSON" };
   }
 

@@ -40,6 +40,7 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
+import { rethrowUnlessErrno } from "./expected-errors.js";
 
 /**
  * Atomically replace `path` with `content`. Either the new content
@@ -69,10 +70,11 @@ export function atomicWriteFileSync(
   if (targetMode === undefined) {
     try {
       targetMode = statSync(path).mode & 0o777;
-    } catch {
+    } catch (error) {
       // Target doesn't exist — first creation. Leave undefined to
       // let the system default apply, then chmod below if `mode`
       // was passed by the caller.
+      rethrowUnlessErrno(error, "ENOENT");
     }
   }
 
@@ -98,12 +100,14 @@ export function atomicWriteFileSync(
     if (fd !== undefined) {
       try {
         closeSync(fd);
+        // eslint-disable-next-line house/no-swallowed-catch -- cleanup while unwinding; the original error is rethrown below
       } catch {
         // Already closed or invalid — caller will see the original error.
       }
     }
     try {
       unlinkSync(tempPath);
+      // eslint-disable-next-line house/no-swallowed-catch -- cleanup while unwinding; the original error is rethrown below
     } catch {
       // Temp didn't get created or already cleaned up.
     }

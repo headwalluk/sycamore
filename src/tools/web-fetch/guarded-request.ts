@@ -27,6 +27,7 @@ import {
   unbracketHost,
 } from "./address-policy.js";
 import type { WebFetchErrorCode } from "./types.js";
+import { rethrowUnlessInvalidUrl } from "../../lib/expected-errors.js";
 
 const ALLOWED_SCHEMES = ["http:", "https:"];
 const HTTP_REDIRECT_MIN = 300;
@@ -64,7 +65,8 @@ export function checkDestination(raw: string, allowInternal: boolean): Destinati
   let url: URL;
   try {
     url = new URL(raw);
-  } catch {
+  } catch (error) {
+    rethrowUnlessInvalidUrl(error);
     return { ok: false, code: "invalid_url", message: `Malformed URL: ${raw}` };
   }
   if (!ALLOWED_SCHEMES.includes(url.protocol)) {

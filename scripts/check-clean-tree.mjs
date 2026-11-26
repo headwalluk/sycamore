@@ -52,6 +52,7 @@ function isGitCheckout() {
       stdio: ["ignore", "pipe", "ignore"],
     });
     return output.trim() === "true";
+    // eslint-disable-next-line house/no-swallowed-catch -- any failure means "not a checkout"; the caller reports it
   } catch {
     // Not a checkout, or git isn't installed. Either way there's no
     // commit to compare against; the caller reports that.

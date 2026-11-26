@@ -83,6 +83,7 @@ function formatContext(context: unknown): string {
         return "";
       }
       return " " + entries.map(([key, value]) => `${key}=${formatValue(value)}`).join(" ");
+      // eslint-disable-next-line house/no-swallowed-catch -- inside the logger; logging this would recurse
     } catch {
       return ` ${String(context)}`;
     }

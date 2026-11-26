@@ -40,6 +40,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:
 import { log } from "../lib/log.js";
 import { acquireProcessLock } from "../lib/process-lock.js";
 import type { SecretEntry, SecretListEntry, SecretsBackend } from "./backend.js";
+import { rethrowUnlessSyntaxError } from "../lib/expected-errors.js";
 
 // ── Crypto parameters ────────────────────────────────────────────
 
@@ -265,9 +266,11 @@ export class EncryptedFileBackend implements SecretsBackend {
     let entries: SecretEntry[];
     try {
       entries = JSON.parse(plaintext.toString("utf-8")) as SecretEntry[];
-    } catch {
+    } catch (error) {
       // Deliberately no underlying message and no `cause`: JSON.parse errors
       // can quote the start of their input, which here is decrypted secrets.
+      rethrowUnlessSyntaxError(error);
+      // eslint-disable-next-line preserve-caught-error -- the cause would carry decrypted secrets
       throw new Error(
         `EncryptedFileBackend: decrypted payload is not valid JSON. The file may be ` +
           `corrupted; restore it from a backup.`,

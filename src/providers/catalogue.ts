@@ -381,7 +381,8 @@ function computeAliasTags(
     let resolved;
     try {
       resolved = resolveAlias(aliasName, aliasMap);
-    } catch {
+    } catch (error) {
+      log.debug("catalogue: alias doesn't resolve, leaving it out", { alias: aliasName, error });
       continue;
     }
     const id = `${resolved.target.provider}/${resolved.target.model}`;

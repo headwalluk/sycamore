@@ -41,7 +41,8 @@ async function parseDnsServers(): Promise<string[]> {
       .filter((line) => line.startsWith("nameserver"))
       .map((line) => line.replace(/^nameserver\s+/, "").trim())
       .filter((addr) => addr.length > 0);
-  } catch {
+  } catch (error) {
+    log.debug("network_info: can't read /etc/resolv.conf", { error });
     return [];
   }
 }

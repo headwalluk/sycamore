@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { shellExecTool, createShellExecTool } from "../src/tools/shell-exec/tool.js";
 import { InMemorySecretsBackend } from "../src/secrets/in-memory-backend.js";
 import type { ToolContext } from "../src/tools/types.js";
+import { rethrowUnlessErrno } from "../src/lib/expected-errors.js";
 
 const ctx = { env: "development" as const, flow: "conversation" as const };
 
@@ -12,7 +13,8 @@ function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
+  } catch (error) {
+    rethrowUnlessErrno(error, "ESRCH");
     return false;
   }
 }

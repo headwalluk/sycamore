@@ -218,13 +218,9 @@ function resolveConversationMode(
  * are honoured without restarting.
  */
 function defaultTimezone(): string {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (typeof tz === "string" && tz.trim().length > 0) return tz;
-  } catch {
-    // Intl unavailable — fall through to the hard fallback.
-  }
-  return FALLBACK_TIMEZONE;
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const hasHostTimezone = typeof tz === "string" && tz.trim().length > 0;
+  return hasHostTimezone ? tz : FALLBACK_TIMEZONE;
 }
 
 /** One-line timing summary, terminology-strict (schedule vs cadence). */

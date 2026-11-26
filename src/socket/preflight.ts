@@ -69,10 +69,11 @@ export function preflightChatSocketDir(dir: string, effectiveGids: number[]): vo
 
   try {
     accessSync(dir, fsConstants.W_OK);
-  } catch {
+  } catch (error) {
     throw new Error(
       `Chat-socket directory ${dir} is not writable by this user. ` +
         `Verify it is mode 3775 owned root:sycamore and that this user is in the sycamore group.`,
+      { cause: error },
     );
   }
 

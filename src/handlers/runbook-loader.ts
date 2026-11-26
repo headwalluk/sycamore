@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { log } from "../lib/log.js";
 import { parseYamlFrontmatter } from "../lib/yaml-frontmatter.js";
 import type { HandlerFrontmatter, LoadedRunbook, RunbookResolution } from "./types.js";
+import { hasErrnoCode } from "../lib/expected-errors.js";
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -57,7 +58,10 @@ async function fileExists(path: string): Promise<boolean> {
   try {
     await access(path);
     return true;
-  } catch {
+  } catch (error) {
+    if (!hasErrnoCode(error, "ENOENT")) {
+      log.warn("runbook-loader: file exists but can't be read", { path, error });
+    }
     return false;
   }
 }

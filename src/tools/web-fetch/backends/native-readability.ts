@@ -24,6 +24,7 @@ import type {
   WebFetchBackendResult,
   WebFetchError,
 } from "../types.js";
+import { rethrowUnlessRangeError } from "../../../lib/expected-errors.js";
 
 // ── Constants ────────────────────────────────────────────────────
 
@@ -342,7 +343,8 @@ function extractCharset(contentType: string): string | undefined {
 function decodeBuffer(buffer: Uint8Array, charset: string): string {
   try {
     return new TextDecoder(charset).decode(buffer);
-  } catch {
+  } catch (error) {
+    rethrowUnlessRangeError(error);
     // Unknown charset — fall back to utf-8, which is correct ~98% of the time.
     return new TextDecoder("utf-8").decode(buffer);
   }

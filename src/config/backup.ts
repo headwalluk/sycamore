@@ -20,6 +20,7 @@ import { delimiter, isAbsolute, join, relative } from "node:path";
 import { ATTACHMENT_LIMITS, BACKUP_DEFAULTS } from "../constants.js";
 import { expandPath, type SycamoreDirectories } from "../directories.js";
 import type { TomlBackupConfig } from "./toml.js";
+import { rethrowUnlessErrno } from "../lib/expected-errors.js";
 
 /** One directory the mirror copies, and where it lands inside the mirror. */
 export interface BackupSource {
@@ -148,8 +149,9 @@ export function findExecutable(name: string, searchPath: string): string | undef
     try {
       accessSync(candidate, fsConstants.X_OK);
       return candidate;
-    } catch {
+    } catch (error) {
       // Not here (or not executable); the next PATH entry may have it.
+      rethrowUnlessErrno(error, "ENOENT", "ENOTDIR", "EACCES");
       continue;
     }
   }

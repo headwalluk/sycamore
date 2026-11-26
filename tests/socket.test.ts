@@ -46,17 +46,15 @@ function uniqueSocketPath(): string {
 
 /** Reverse-resolve a gid to its group name via /etc/group, or null. */
 function groupNameForGid(gid: number): string | null {
-  try {
-    for (const line of readFileSync("/etc/group", "utf8").split("\n")) {
-      const fields = line.split(":");
-      if (fields.length >= 3 && Number(fields[2]) === gid) {
-        return fields[0];
-      }
+  let groupName: string | null = null;
+  for (const line of readFileSync("/etc/group", "utf8").split("\n")) {
+    const fields = line.split(":");
+    if (fields.length >= 3 && Number(fields[2]) === gid) {
+      groupName = fields[0];
+      break;
     }
-  } catch {
-    return null;
   }
-  return null;
+  return groupName;
 }
 
 function connectAndRead(

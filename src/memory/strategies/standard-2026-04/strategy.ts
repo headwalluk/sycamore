@@ -37,6 +37,7 @@ import {
   DEFAULT_COMPRESSION_CONFIG,
   type StandardCompressionConfig,
 } from "./compression.js";
+import { hasErrnoCode } from "../../../lib/expected-errors.js";
 
 export interface StandardStrategyDeps {
   /**
@@ -136,7 +137,10 @@ function mergeFiles(files: { name: string; content: string }[]): string {
 function mtimeMs(path: string): number {
   try {
     return statSync(path).mtimeMs;
-  } catch {
+  } catch (error) {
+    if (!hasErrnoCode(error, "ENOENT")) {
+      log.warn("memory: can't stat a memory file", { path, error });
+    }
     return 0;
   }
 }
@@ -148,7 +152,10 @@ function dirMtimes(dirPath: string): number[] {
   let entries: string[];
   try {
     entries = readdirSync(dirPath);
-  } catch {
+  } catch (error) {
+    if (!hasErrnoCode(error, "ENOENT")) {
+      log.warn("memory: can't read a memory directory", { path: dirPath, error });
+    }
     return [];
   }
   return entries.filter((f) => f.endsWith(".md")).map((f) => mtimeMs(join(dirPath, f)));
@@ -169,7 +176,10 @@ function shortTermMtimes(shortTermRoot: string): number[] {
       name: e.name,
       isDir: e.isDirectory(),
     }));
-  } catch {
+  } catch (error) {
+    if (!hasErrnoCode(error, "ENOENT")) {
+      log.warn("memory: can't read the short-term directory", { path: shortTermRoot, error });
+    }
     return [];
   }
 

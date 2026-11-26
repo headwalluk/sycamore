@@ -1168,7 +1168,8 @@ export class ChatSocketServer {
     try {
       const r = resolveAlias(alias, this.deps.aliases);
       resolved = `${r.target.provider}/${r.target.model}`;
-    } catch {
+    } catch (error) {
+      log.debug("chat socket: not an alias, showing it as given", { alias, error });
       resolved = alias;
     }
 
@@ -1221,7 +1222,8 @@ export class ChatSocketServer {
           name,
           target: `${resolved.target.provider}/${resolved.target.model}`,
         });
-      } catch {
+      } catch (error) {
+        log.debug("chat socket: alias doesn't resolve, listing its raw target", { name, error });
         const raw = typeof entry === "string" ? entry : entry.model;
         aliases.push({ name, target: raw });
       }
@@ -1256,8 +1258,9 @@ export class ChatSocketServer {
     // Validate: must be either a known alias or a valid "provider/model".
     try {
       resolveAlias(model, this.deps.aliases);
-    } catch {
+    } catch (error) {
       // Not a known alias — check if it's a direct "provider/model".
+      log.debug("chat socket: not an alias, checking for provider/model", { model, error });
       if (!model.includes("/")) {
         this.send(socket, {
           type: "error",
@@ -1305,8 +1308,9 @@ export class ChatSocketServer {
     try {
       const r = resolveAlias(model, this.deps.aliases);
       resolved = `${r.target.provider}/${r.target.model}`;
-    } catch {
-      resolved = model; // Direct target, use as-is.
+    } catch (error) {
+      log.debug("chat socket: not an alias, using it as a direct target", { model, error });
+      resolved = model;
     }
 
     log.info("chat socket: model switched", { conversationId: convId, model, resolved });

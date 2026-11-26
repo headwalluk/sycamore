@@ -124,6 +124,7 @@ function resolveUsername(uid: number): string {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
     return name || `uid ${uid}`;
+    // eslint-disable-next-line house/no-swallowed-catch -- any failure of `id` just means showing the numeric uid
   } catch {
     return `uid ${uid}`;
   }

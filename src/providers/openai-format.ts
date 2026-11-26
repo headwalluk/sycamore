@@ -324,10 +324,11 @@ export function mapOpenAIResponse(completion: OpenAIChatCompletion): {
       let input: unknown;
       try {
         input = JSON.parse(tc.function.arguments);
-      } catch {
+      } catch (error) {
         log.warn("failed to parse tool call arguments as JSON, passing raw string", {
           toolCallId: tc.id,
           name: tc.function.name,
+          error,
         });
         input = tc.function.arguments;
       }

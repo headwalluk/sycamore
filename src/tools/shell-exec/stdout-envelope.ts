@@ -27,6 +27,7 @@
  */
 
 import type { ImageBlock, TextBlock, ToolResultContentBlock } from "../../providers/types.js";
+import { rethrowUnlessSyntaxError } from "../../lib/expected-errors.js";
 
 const ENVELOPE_KEY = "_sycamore_content";
 
@@ -39,7 +40,8 @@ export function parseStdoutEnvelope(stdout: string): ToolResultContentBlock[] | 
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
-  } catch {
+  } catch (error) {
+    rethrowUnlessSyntaxError(error);
     return undefined;
   }
 

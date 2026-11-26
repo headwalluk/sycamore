@@ -9,6 +9,7 @@
 import { Command } from "commander";
 import type { Knex } from "knex";
 import { table, kv, truncate, localWithRelative, relativeTime, shortId } from "../format.js";
+import { rethrowUnlessSyntaxError } from "../../lib/expected-errors.js";
 
 export function registerTriggerCommands(program: Command, db: Knex): void {
   const cmd = program.command("trigger").description("Inspect the trigger queue");
@@ -101,7 +102,8 @@ export function registerTriggerCommands(program: Command, db: Knex): void {
       try {
         const parsed = JSON.parse(row.payload as string) as unknown;
         console.log(`  ${JSON.stringify(parsed, null, 2).replace(/\n/g, "\n  ")}`);
-      } catch {
+      } catch (error) {
+        rethrowUnlessSyntaxError(error);
         console.log(`  ${row.payload as string}`);
       }
     });

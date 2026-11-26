@@ -61,6 +61,7 @@ import { ENSURE_EXIST, resolveDirectories } from "../../directories.js";
 import { provision, type ProvisionResult } from "../../provision.js";
 import { preflightChatSocketDir } from "../../socket/preflight.js";
 import { installUnits, resolveBinDir, UNIT_STATUS, type UnitOutcome } from "../../systemd-units.js";
+import { errnoCode, rethrowUnlessErrno } from "../../lib/expected-errors.js";
 
 /** Minimum Node major version. Mirrors `package.json` `engines.node`. */
 const MIN_NODE_MAJOR = 22;
@@ -243,9 +244,10 @@ export function runInit(opts: InitOptions = {}): InitResult {
   const tomlPath = `${sycamoreDir}/sycamore.toml`;
   try {
     chmodSync(tomlPath, 0o600);
-  } catch {
+  } catch (error) {
     // Missing TOML means the source template was missing too; the
     // provision step would have skipped it. Not init's job to error.
+    rethrowUnlessErrno(error, "ENOENT");
   }
 
   // ── Summary + next steps ─────────────────────────────────────────
@@ -309,8 +311,8 @@ function checkHomeWritable(home: string): string | null {
   if (!home) return "$HOME is not set. Cannot proceed.";
   try {
     accessSync(home, fsConstants.W_OK);
-  } catch {
-    return `Home directory (${home}) is not writable.`;
+  } catch (error) {
+    return `Home directory (${home}) is not writable (${errnoCode(error) ?? String(error)}).`;
   }
   return null;
 }

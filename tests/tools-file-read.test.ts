@@ -6,6 +6,7 @@ import { tmpdir, homedir } from "node:os";
 import { promisify } from "node:util";
 import { fileReadTool } from "../src/tools/file-read/tool.js";
 import type { ToolContext } from "../src/tools/types.js";
+import { rethrowUnlessErrno } from "../src/lib/expected-errors.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -18,7 +19,8 @@ async function commandAvailable(command: string, versionFlag: string): Promise<b
   try {
     await execFileAsync(command, [versionFlag]);
     return true;
-  } catch {
+  } catch (error) {
+    rethrowUnlessErrno(error, "ENOENT");
     return false;
   }
 }

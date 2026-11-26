@@ -202,7 +202,8 @@ async function dispatchInfo(ctx: DispatchContext): Promise<InfoResult> {
   try {
     const r = resolveAlias(alias, ctx.aliases);
     resolved = `${r.target.provider}/${r.target.model}`;
-  } catch {
+  } catch (error) {
+    log.debug("dispatch: not an alias, showing it as given", { alias, error });
     resolved = alias;
   }
 
@@ -415,7 +416,8 @@ async function dispatchModels(ctx: DispatchContext): Promise<ModelsResult> {
     try {
       const resolved = resolveAlias(name, ctx.aliases);
       aliases.push({ name, target: `${resolved.target.provider}/${resolved.target.model}` });
-    } catch {
+    } catch (error) {
+      log.debug("dispatch: alias doesn't resolve, listing its raw target", { name, error });
       const raw = typeof entry === "string" ? entry : entry.model;
       aliases.push({ name, target: raw });
     }
@@ -441,7 +443,8 @@ async function dispatchShowModel(ctx: DispatchContext): Promise<ShowModelResult>
     try {
       const r = resolveAlias(alias, ctx.aliases);
       resolved = `${r.target.provider}/${r.target.model}`;
-    } catch {
+    } catch (error) {
+      log.debug("dispatch: not an alias, showing it as given", { alias, error });
       resolved = alias;
     }
   }
@@ -455,7 +458,8 @@ async function dispatchSetModel(
   // Validate: must be either a known alias or a direct "provider/model".
   try {
     resolveAlias(model, ctx.aliases);
-  } catch {
+  } catch (error) {
+    log.debug("dispatch: not an alias, checking for provider/model", { model, error });
     if (!model.includes("/")) {
       return errorResult(
         `Unknown model or alias: "${model}". Use /models to see available options.`,
@@ -480,7 +484,8 @@ async function dispatchSetModel(
   try {
     const r = resolveAlias(model, ctx.aliases);
     resolved = `${r.target.provider}/${r.target.model}`;
-  } catch {
+  } catch (error) {
+    log.debug("dispatch: not an alias, using it as a direct target", { model, error });
     resolved = model;
   }
 

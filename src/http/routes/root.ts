@@ -25,6 +25,7 @@
 import { readFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import { PROJECT } from "../../constants.js";
+import { rethrowUnlessErrno } from "../../lib/expected-errors.js";
 
 /** Brand icon SVG — the sycamore tree graph from the brand kit. */
 const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="180" height="180" fill="none">
@@ -229,7 +230,8 @@ export function rootRoute(deps: RootRouteDeps = {}): (server: FastifyInstance) =
         try {
           const data = readFileSync(avatarPath);
           void reply.type("image/png").send(data);
-        } catch {
+        } catch (error) {
+          rethrowUnlessErrno(error, "ENOENT");
           void reply.status(404).send();
         }
       });

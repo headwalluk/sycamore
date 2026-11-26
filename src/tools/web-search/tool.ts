@@ -20,6 +20,7 @@ import type {
   WebSearchInput,
   WebSearchOutput,
 } from "./types.js";
+import { rethrowUnlessRangeError } from "../../lib/expected-errors.js";
 
 // ── Config ───────────────────────────────────────────────────────
 
@@ -79,7 +80,8 @@ function parseLocale(locale: string): { language?: string; region?: string } {
       language: parsed.language,
       region: parsed.region,
     };
-  } catch {
+  } catch (error) {
+    rethrowUnlessRangeError(error);
     return {};
   }
 }

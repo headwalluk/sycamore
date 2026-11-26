@@ -65,6 +65,7 @@ import {
 import { randomUUID } from "node:crypto";
 
 import { log } from "./log.js";
+import { rethrowUnlessErrno, rethrowUnlessSyntaxError } from "./expected-errors.js";
 
 /** Identifying metadata written into the lockfile. */
 export interface LockMetadata {
@@ -167,8 +168,10 @@ function readLockMetadata(path: string): LockMetadata | null {
   let raw: string;
   try {
     raw = readFileSync(path, "utf-8");
-  } catch {
-    return null; // Gone between EEXIST and read, or unreadable.
+  } catch (error) {
+    // Gone between EEXIST and read, or unreadable.
+    rethrowUnlessErrno(error, "ENOENT", "EACCES");
+    return null;
   }
   try {
     const parsed = JSON.parse(raw) as Partial<LockMetadata>;
@@ -179,8 +182,9 @@ function readLockMetadata(path: string): LockMetadata | null {
     ) {
       return { holder: parsed.holder, pid: parsed.pid, since: parsed.since };
     }
-  } catch {
+  } catch (error) {
     // Not JSON — e.g. the dream's empty lockfile, or a legacy pid string.
+    rethrowUnlessSyntaxError(error);
   }
   return null;
 }
@@ -198,8 +202,10 @@ function heldLockAgeMs(path: string, meta: LockMetadata | null, now: number): nu
   }
   try {
     return now - statSync(path).mtimeMs;
-  } catch {
-    return null; // Vanished — caller should just retry the create.
+  } catch (error) {
+    // Vanished — caller should just retry the create.
+    rethrowUnlessErrno(error, "ENOENT");
+    return null;
   }
 }
 

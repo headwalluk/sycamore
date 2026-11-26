@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { log } from "../lib/log.js";
 import type { ContactRow } from "./queries.js";
 import { computeAge, parseDob } from "./age.js";
+import { rethrowUnlessSyntaxError } from "../lib/expected-errors.js";
 
 /**
  * Subset of `contacts.metadata` JSON we consume today. Future fields
@@ -76,7 +77,8 @@ export function parseContactMetadata(raw: string): ContactMetadata {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch {
+  } catch (error) {
+    rethrowUnlessSyntaxError(error);
     return {};
   }
   if (!parsed || typeof parsed !== "object") return {};
@@ -106,7 +108,8 @@ export function readRawContactMetadata(raw: string): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch {
+  } catch (error) {
+    rethrowUnlessSyntaxError(error);
     return {};
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
@@ -130,8 +133,8 @@ export async function loadContactBio(
 
   try {
     await access(fullPath);
-  } catch {
-    log.debug("contact bio file not found", { path: fullPath });
+  } catch (error) {
+    log.debug("contact bio file not found", { path: fullPath, error });
     return null;
   }
 
@@ -243,9 +246,10 @@ function formatAgeLine(dob: string, locale: string, now: Date): string | null {
       dateStyle: "long",
       timeZone: "UTC",
     }).format(date);
-  } catch {
+  } catch (error) {
     // Unknown locale / Intl misconfig — fall back to ISO. Better than
     // a thrown exception bubbling up into request building.
+    log.debug("contact bio: couldn't format date of birth, using ISO", { dob, error });
     formatted = dob;
   }
 

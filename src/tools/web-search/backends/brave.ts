@@ -118,7 +118,10 @@ export function createBraveBackend(config: BraveBackendConfig): WebSearchBackend
         });
 
         if (!response.ok) {
-          const body = await response.text().catch(() => "");
+          const body = await response.text().catch((error: unknown) => {
+            log.debug("web_search: couldn't read the brave error body", { error });
+            return "";
+          });
           if (response.status === 401 || response.status === 403) {
             return {
               ok: false,

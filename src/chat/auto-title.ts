@@ -187,7 +187,8 @@ async function collectOpeningTranscript(db: Knex, conversationId: string): Promi
         .join(" ")
         .trim();
       if (text.length > 0) parts.push(`ASSISTANT: ${text}`);
-    } catch {
+    } catch (error) {
+      log.debug("auto-title: skipping a turn that doesn't parse", { error });
       // Malformed JSON in a turn row — skip that turn rather than abort
       // the whole titling. We don't want a single bad turn to block
       // every future auto-title on the conversation.

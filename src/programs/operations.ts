@@ -30,6 +30,7 @@ export function recomputeNextRun(row: ProgramRow): string | null {
     case "cron":
       try {
         return computeNextFireTime(schedule.cronExpression, schedule.timezone).nextFireAt;
+        // eslint-disable-next-line house/no-swallowed-catch -- an unparseable cron leaves the program dormant, by contract
       } catch {
         return null;
       }

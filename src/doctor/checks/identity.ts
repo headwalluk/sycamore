@@ -86,6 +86,7 @@ function groupIdOf(name: string): number | null {
   try {
     const entry = execFileSync("getent", ["group", name], { encoding: "utf-8" }).trim();
     return Number(entry.split(":")[2]);
+    // eslint-disable-next-line house/no-swallowed-catch -- getent exits non-zero for a missing group; doctor reports the absence
   } catch {
     // getent exits non-zero when the group doesn't exist; that's an answer, not a failure.
     return null;

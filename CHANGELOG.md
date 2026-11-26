@@ -10,6 +10,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 - **Secrets messages point at `sycamore.toml`, not `.env`.** When the secrets store wasn't set up, `shell_exec`, `sycamore secret`, the startup warning and the startup banner all told operators to set `SECRETS_PASSPHRASE` in `.env`. Sycamore hasn't read `.env` since configuration moved to TOML, so following that advice did nothing. They now say to set `[secrets] passphrase` in `sycamore.toml`, as does the hint when the store won't decrypt.
 - **Log-level and database hints name the TOML settings.** The startup summary's skipped-helpers line said to set `LOG_LEVEL=debug`, and a Postgres or MySQL setup without a connection string was told to set `DB_CONNECTION` in `.env`. Neither variable is read. They now name `[log] level` and `[database] connection` in `sycamore.toml`.
+- **Failures that were silently ignored are now visible.** About sixty places caught an error and carried on without a trace. Each now handles only the failure it expected (a missing file, malformed JSON, an unknown alias) and lets anything else through, or logs what happened. For example, an unreadable short-term memory directory is now a warning in the dream's log rather than an empty dream, and an unreadable runbook is logged rather than treated as missing.
 
 ## [1.0.2] - 2026-11-23
 

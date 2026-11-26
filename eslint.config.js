@@ -32,7 +32,7 @@ export default tseslint.config(
         },
       ],
       "house/no-foreach-return": "error",
-      "house/no-swallowed-catch": "warn",
+      "house/no-swallowed-catch": "error",
       "house/no-return-in-loop": "warn",
       "id-length": ["warn", { min: 2, properties: "never" }],
     },

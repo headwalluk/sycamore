@@ -104,7 +104,8 @@ export async function scanHelpers(helpersRoot: string): Promise<ScanResult> {
     try {
       const st = await stat(dirPath);
       isDir = st.isDirectory();
-    } catch {
+    } catch (error) {
+      log.debug("helpers: can't stat entry, skipping", { path: dirPath, error });
       continue;
     }
     if (!isDir) continue;

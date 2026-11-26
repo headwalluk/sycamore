@@ -45,6 +45,7 @@ import { loadConsolidationPrompt } from "./consolidation-prompt.js";
 import { DEFAULT_CONSOLIDATION_CONFIG } from "./consolidation-executor.js";
 import { appendUnfiled } from "./core-memory.js";
 import { DEFAULT_LONG_TERM_CATALOG_CONFIG, renderLongTermForDream } from "./long-term-catalog.js";
+import { hasErrnoCode } from "../lib/expected-errors.js";
 
 /** The first line of a `core.md` the dream creates from nothing. */
 const CORE_MEMORY_HEADER = "# Core memory\n";
@@ -200,7 +201,10 @@ function readShortTermFiles(root: string): { name: string; content: string }[] {
       name: e.name,
       isDir: e.isDirectory(),
     }));
-  } catch {
+  } catch (error) {
+    if (!hasErrnoCode(error, "ENOENT")) {
+      log.warn("dream: can't read the short-term directory", { path: root, error });
+    }
     return [];
   }
 
@@ -216,7 +220,11 @@ function readShortTermFiles(root: string): { name: string; content: string }[] {
       let subEntries: string[];
       try {
         subEntries = readdirSync(subdir);
-      } catch {
+      } catch (error) {
+        log.warn("dream: can't read a short-term subdirectory, skipping it", {
+          path: subdir,
+          error,
+        });
         continue;
       }
       for (const subName of subEntries) {

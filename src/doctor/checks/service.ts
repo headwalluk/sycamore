@@ -47,6 +47,7 @@ export function readServiceFacts(unit: string): ServiceFacts | null {
       ["--user", "show", unit, "--property=LoadState,ExecStart,Environment"],
       { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
     );
+    // eslint-disable-next-line house/no-swallowed-catch -- no systemctl or no user bus; doctor reports the unit as unknown
   } catch {
     // No systemctl, or no user bus (a container without systemd, a CI box).
     return null;
