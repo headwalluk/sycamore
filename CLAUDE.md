@@ -1,5 +1,7 @@
 # CLAUDE.md — Conventions and House Style
 
+Repository: public
+
 This file is the rulebook for writing code in the Sycamore repo. It applies to every contributor (human or LLM) and should be read before starting work on any task. The docs in [`docs/`](./docs/) explain what Sycamore does and how to run it; this file explains how we write it.
 
 Conventions here take precedence over personal habit. If something in this file feels wrong, **propose a change to the file first**, don't quietly write code that violates it.

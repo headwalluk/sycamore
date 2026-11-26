@@ -2,7 +2,7 @@
   "name": "@headwall/sycamore",
   "version": "1.0.2",
   "description": "Self-hosted, always-on AI agent",
-  "author": "Paul Faulkner <paul@headwall-hosting.com>",
+  "author": "Paul Faulkner (https://headwall-hosting.com)",
   "license": "AGPL-3.0-only",
   "homepage": "https://sycamore-ai.net",
   "repository": {
@@ -43,6 +43,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run lint && npm test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepack": "node scripts/check-clean-tree.mjs && npm run build",
