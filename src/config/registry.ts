@@ -848,7 +848,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     "0.55.0",
     "Whether the agent keeps an inner monologue.",
     {
-      default: "false",
+      default: "true",
       decide: true,
     },
   ),
@@ -875,7 +875,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     "0.55.0",
     "Whether daydream programs run when the agent is idle.",
     {
-      default: "false",
+      default: "true",
       decide: true,
     },
   ),
@@ -1148,13 +1148,17 @@ export function compareVersions(left: string, right: string): number {
     const release = version.split("-")[0] ?? "";
     return release.split(".").map((part) => Number(part));
   };
-  const a = parts(left);
-  const b = parts(right);
-  for (let index = 0; index < Math.max(a.length, b.length); index++) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
-    if (difference !== 0) return Math.sign(difference);
+  const leftParts = parts(left);
+  const rightParts = parts(right);
+  let comparison = 0;
+  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index++) {
+    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
+    if (difference !== 0) {
+      comparison = Math.sign(difference);
+      break;
+    }
   }
-  return 0;
+  return comparison;
 }
 
 /** A registry section as path segments: `aliases.<name>` becomes ["aliases", "<name>"]. */

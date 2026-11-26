@@ -193,8 +193,8 @@ export function runInit(opts: InitOptions = {}): InitResult {
     const lines: string[] = [];
     lines.push(`sycamore init: refusing to proceed.`);
     lines.push("");
-    for (const e of errors) {
-      lines.push(e);
+    for (const error of errors) {
+      lines.push(error);
       lines.push("");
     }
     return { exitCode: 1, output: lines, provision: null, units: [] };
@@ -432,8 +432,10 @@ function renderSummary(input: SummaryInput): string[] {
 
   lines.push("Next steps:");
   lines.push("");
-  lines.push("  1. Add at least one provider API key. Paste it, press Enter, then Ctrl-D:");
-  lines.push("     sycamore provider set-key anthropic     (or openrouter)");
+  lines.push(
+    "  1. Add at least one provider API key. Run this, paste the key, press Enter, then Ctrl-D:",
+  );
+  lines.push("     cat | sycamore provider set-key anthropic     (or openrouter)");
   lines.push(`     Or edit ${sycamoreDir}/sycamore.toml by hand: look for`);
   lines.push("     [providers.anthropic], [providers.openrouter], or declare a local provider.");
   lines.push("");

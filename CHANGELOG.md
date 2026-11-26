@@ -6,6 +6,13 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## [Unreleased]
 
+### Fixed
+
+- **`sycamore init`'s first next step works as written.** It said to run `sycamore provider set-key anthropic` and paste the key, but the command refuses a key typed straight at it. It now says `cat | sycamore provider set-key anthropic`, which takes the pasted key through a pipe, and the installation guide and CLI reference say the same.
+- **`sycamore doctor` lists settings added in 1.0.x.** Its "what's new" window looked back three minor versions without crossing into the previous major, so on 1.0.x it never listed anything. Early in a major it now covers the whole major.
+- **`sycamore doctor` gives the right defaults for `[monologue] enabled` and `[daydream] enabled`.** It said both were off by default; both are on.
+- **The sample `sycamore.toml` shows defaults.** `[chat] max_tool_rounds`, `show_program_conversations`, `show_monologue_conversations` and `[activity.mqtt] topic_prefix` showed example values (30, `true`, `true`, `"sycamore/zee"`) where the template promises defaults. They now show 20, `false`, `false` and `"sycamore"`.
+
 ## [1.0.4] - 2026-11-26
 
 ### Changed

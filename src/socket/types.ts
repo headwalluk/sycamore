@@ -385,11 +385,10 @@ export interface NewConversationAck {
 }
 
 /**
- * Sent by the server immediately before finalizing the previous
- * conversation (a multi-second LLM call). Lets the CLI render
- * "wrapping up..." instead of appearing to hang. Only emitted when
- * there is unconsolidated content to drain — empty conversations
- * skip straight to `new_conversation`.
+ * Sent when a fold of a conversation's tail into memory starts (a multi-second
+ * LLM call), only when there's a tail. For `park` and `finalize` it comes
+ * before the reply; for `new` it comes after `new_conversation`, which is sent
+ * at once while the conversation being left folds in the background.
  */
 export interface FinalizingMessage {
   type: "finalizing";

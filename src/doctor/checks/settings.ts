@@ -174,18 +174,30 @@ export function unknownAndRetiredResults(raw: Record<string, unknown>): CheckRes
   return results;
 }
 
-/** The oldest version "what's new" leaves out, by default: three minor versions back. */
+/** "since 0.62.x", or "in 1.x" for a cutoff at the end of the previous major. */
+function describeCutoff(cutoff: string): string {
+  const wholeMajor = /^(\d+)\.999\.999$/.exec(cutoff);
+  return wholeMajor?.[1] !== undefined
+    ? `in ${Number(wholeMajor[1]) + 1}.x`
+    : `since ${cutoff.replace(/\.999$/, ".x")}`;
+}
+
+/**
+ * The newest version "what's new" leaves out, by default: three minor versions back. Early in a
+ * major (1.0.x to 1.2.x) that's everything before the major, so its own settings still show.
+ */
 export function defaultNewSettingsCutoff(version: string): string {
   const [major = 0, minor = 0] = version.split(".").map((part) => Number(part));
-  const cutoffMinor = Math.max(0, minor - NEW_SETTINGS_MINOR_WINDOW);
-  return `${major}.${cutoffMinor}.999`;
+  const cutoffMinor = minor - NEW_SETTINGS_MINOR_WINDOW;
+  const isEarlyInMajor = cutoffMinor < 0 && major > 0;
+  const sameMajorCutoff = `${major}.${Math.max(0, cutoffMinor)}.999`;
+  return isEarlyInMajor ? `${major - 1}.999.999` : sameMajorCutoff;
 }
 
 function isSet(raw: Record<string, unknown>, entry: SettingDefinition): boolean {
   let table: unknown = raw;
   for (const part of entry.section.split(".")) {
-    if (!isTable(table)) return false;
-    table = table[part];
+    table = isTable(table) ? table[part] : undefined;
   }
   return isTable(table) && table[entry.key] !== undefined;
 }
@@ -218,7 +230,7 @@ export function newSettingsResults(
   for (const entry of unset) {
     byVersion.set(entry.since, [...(byVersion.get(entry.since) ?? []), entry]);
   }
-  const versions = [...byVersion.keys()].sort((a, b) => compareVersions(b, a));
+  const versions = [...byVersion.keys()].sort((left, right) => compareVersions(right, left));
   for (const added of versions) {
     const names = (byVersion.get(added) ?? []).map((entry) =>
       settingLabel(entry.section.split("."), entry.key),
@@ -229,7 +241,7 @@ export function newSettingsResults(
     });
   }
   if (unset.length === 0) {
-    const scope = cutoff === undefined ? "" : ` since ${cutoff.replace(/\.999$/, ".x")}`;
+    const scope = cutoff === undefined ? "" : ` ${describeCutoff(cutoff)}`;
     results.push({
       status: CHECK_STATUS.ok,
       message: `every setting added${scope} is set, or you've seen it`,

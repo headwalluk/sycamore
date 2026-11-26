@@ -184,5 +184,7 @@ describe("helpers", () => {
   it("puts the default window three minor versions back", () => {
     expect(defaultNewSettingsCutoff("0.65.0")).toBe("0.62.999");
     expect(defaultNewSettingsCutoff("0.1.4")).toBe("0.0.999");
+    expect(defaultNewSettingsCutoff("1.0.4")).toBe("0.999.999");
+    expect(defaultNewSettingsCutoff("1.3.0")).toBe("1.0.999");
   });
 });

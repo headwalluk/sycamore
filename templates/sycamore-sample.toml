@@ -576,7 +576,7 @@ dir = "~/backups"
 # broker_url = "mqtt://127.0.0.1:1883"
 # username = ""
 # password = ""
-# topic_prefix = "sycamore/zee"
+# topic_prefix = "sycamore"
 # qos = 0
 
 # [secrets]
@@ -714,7 +714,7 @@ dir = "~/backups"
 # Must be a positive whole number. Applies to the interactive chat surface
 # only; background tasks and programs carry their own caps (programs via
 # per-program `max_tool_rounds`).
-# max_tool_rounds = 30
+# max_tool_rounds = 20
 #
 # show_program_conversations — whether a client's conversation switcher
 # (the `/switch` list) includes program iteration threads: the ephemeral
@@ -722,13 +722,13 @@ dir = "~/backups"
 # machine-driven and quickly bury your real conversations, so they are
 # hidden by default. Set true to surface them (handy when inspecting how a
 # program behaves during development). Defaults to false.
-# show_program_conversations = true
+# show_program_conversations = false
 #
 # show_monologue_conversations — whether the switcher also lists the agent's
 # inner monologue conversations (see [monologue]), newest first, so you can
 # read what it has been thinking about. A development tool, off by default.
 # Monologues are always read-only: nobody can send a message into one.
-# show_monologue_conversations = true
+# show_monologue_conversations = false
 #
 # since_previous_minutes — every message the agent receives starts with a
 # small tag giving the local time it was sent, so it knows the date and can
