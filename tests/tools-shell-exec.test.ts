@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { shellExecTool, createShellExecTool } from "../src/tools/shell-exec/tool.js";
 import { InMemorySecretsBackend } from "../src/secrets/in-memory-backend.js";
+import { RedactingSecretsBackend } from "../src/secrets/redacting-backend.js";
+import { toolResultRedactor } from "../src/lib/secret-redactor.js";
 import type { ToolContext } from "../src/tools/types.js";
 import { rethrowUnlessErrno } from "../src/lib/expected-errors.js";
 
@@ -30,11 +32,12 @@ const PROCESS_POLL_MS = 25;
  */
 async function isAliveAfterWaiting(pid: number): Promise<boolean> {
   const deadline = Date.now() + PROCESS_EXIT_WAIT_MS;
-  while (isProcessAlive(pid)) {
-    if (Date.now() > deadline) return true;
+  let isAlive = isProcessAlive(pid);
+  while (isAlive && Date.now() <= deadline) {
     await new Promise((resolve) => setTimeout(resolve, PROCESS_POLL_MS));
+    isAlive = isProcessAlive(pid);
   }
-  return false;
+  return isAlive;
 }
 
 describe("shell_exec tool", () => {
@@ -458,5 +461,42 @@ describe("shell_exec — stdout envelope adoption", () => {
     expect(result.content.exit_code).toBe(3);
     expect(result.error?.code).toBe("NON_ZERO_EXIT");
     expect(result.contentBlocks).toEqual([{ type: "text", text: "partial result" }]);
+  });
+});
+
+// ── Known secrets are redacted, in the result and the buffer file ───
+
+describe("createShellExecTool — redaction of known secrets", () => {
+  it("keeps an injected secret out of both the returned output and the buffer file", async () => {
+    const bufferDir = mkdtempSync(join(tmpdir(), "sycamore-shell-redact-"));
+    const fakeSecret = "fake-wp-password-0123456789";
+    const backend = new RedactingSecretsBackend(new InMemorySecretsBackend(), toolResultRedactor);
+    await backend.set("redaction_test_password", fakeSecret, "");
+    const tool = createShellExecTool({
+      secretsBackend: backend,
+      outputBuffer: { dir: bufferDir, maxInlineTokens: 1000, headLines: 2, tailLines: 1 },
+    });
+
+    try {
+      const result = await tool.handler(
+        {
+          command: 'echo "value=$WP_PASSWORD"',
+          secrets: { WP_PASSWORD: "redaction_test_password" },
+        },
+        ctx,
+      );
+      const placeholder = "[redacted secret: redaction_test_password]";
+      const bufferFile = result.content.stdout_file;
+
+      expect(result.content.stdout).toContain(`value=${placeholder}`);
+      expect(result.content.stdout).not.toContain(fakeSecret);
+      expect(bufferFile).toBeDefined();
+      const onDisk = readFileSync(bufferFile as string, "utf8");
+      expect(onDisk).toContain(placeholder);
+      expect(onDisk).not.toContain(fakeSecret);
+    } finally {
+      toolResultRedactor.remove("redaction_test_password");
+      rmSync(bufferDir, { recursive: true, force: true });
+    }
   });
 });

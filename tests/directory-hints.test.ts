@@ -45,10 +45,10 @@ describe("renderDirectoryHintsBlock", () => {
     expect(block.text).toMatch(/Videos.*Video/);
   });
 
-  it("includes the Sycamore-state guidance with the redaction rule", () => {
+  it("includes the Sycamore-state guidance with the redaction placeholder", () => {
     const block = renderDirectoryHintsBlock(standardInputs);
     expect(block.text).toContain("/home/coop/.sycamore/sycamore.toml");
-    expect(block.text).toMatch(/redact API keys/);
+    expect(block.text).toMatch(/\[redacted secret: <name>\]/);
     expect(block.text).toMatch(/operator-owned/);
   });
 

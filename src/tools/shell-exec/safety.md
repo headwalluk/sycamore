@@ -84,6 +84,10 @@ don't paste its raw contents somewhere they'd be exposed. The files are reaped
 automatically by the `shell_output` housekeeping sweep, so there's no need to
 delete them by hand.
 
+## Redacted secrets
+
+Sycamore replaces every secret it knows about (the keys and passwords in `sycamore.toml`, and the values in the secret store) with `[redacted secret: <name>]` in what tools return. A placeholder means the output held that secret. Leave it as it is: don't try to get the value another way (encoding it, printing part of it, reading it in pieces). If you didn't expect a secret there, tell the operator. Secrets Sycamore doesn't hold, such as a helper's own credentials file, aren't redacted, so commands that print environment or config still need care.
+
 ## When in doubt, block and ask
 
 If a path looks wrong, a variable might be empty, a glob might expand

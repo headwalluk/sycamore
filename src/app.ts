@@ -30,6 +30,8 @@ import { createStandardStrategy } from "./memory/strategies/standard-2026-04/str
 import { buildAliasMap } from "./providers/aliases.js";
 import { initProviders } from "./providers/init.js";
 import { initSecretsBackend } from "./secrets/init.js";
+import { RedactingSecretsBackend } from "./secrets/redacting-backend.js";
+import { toolResultRedactor } from "./lib/secret-redactor.js";
 import type { SecretsBackend } from "./secrets/backend.js";
 import { initModelCatalogue } from "./providers/catalogue.js";
 import { DEFAULT_AUTO_TITLE_CONFIG } from "./chat/auto-title.js";
@@ -499,11 +501,11 @@ async function main(): Promise<void> {
     cachePath: `${directories.data}/model-cache.json`,
   });
   const aliasIssues = await validateAliases(aliasMap, catalogue);
-  const aliasErrors = aliasIssues.filter((i) => i.severity === "error");
-  const aliasWarnings = aliasIssues.filter((i) => i.severity === "warning");
-  for (const w of aliasWarnings) log.warn(formatAliasValidationIssue(w));
+  const aliasErrors = aliasIssues.filter((issue) => issue.severity === "error");
+  const aliasWarnings = aliasIssues.filter((issue) => issue.severity === "warning");
+  for (const warning of aliasWarnings) log.warn(formatAliasValidationIssue(warning));
   if (aliasErrors.length > 0) {
-    for (const e of aliasErrors) log.error(formatAliasValidationIssue(e));
+    for (const issue of aliasErrors) log.error(formatAliasValidationIssue(issue));
     throw new Error(
       `Alias validation failed — ${aliasErrors.length} alias(es) reference ` +
         `unknown providers or models. Fix sycamore.toml and restart.`,
@@ -517,7 +519,7 @@ async function main(): Promise<void> {
   // so misconfiguration surfaces at boot rather than at first use.
   // `status` feeds the startup banner's "Secrets" section so operators
   // always see the current state, whether configured or not.
-  const { backend: secretsBackend, status: secretsStatus } = await initSecretsBackend({
+  const { backend: storeBackend, status: secretsStatus } = await initSecretsBackend({
     tomlSecrets: toml.secrets,
     passphrase: config.secrets.passphrase,
     dataDir: directories.data,
@@ -525,6 +527,21 @@ async function main(): Promise<void> {
   if (secretsStatus.state === "ready") {
     log.info("secrets backend ready", { path: secretsStatus.path });
   }
+
+  // Tool results are redacted of every known secret value before they're
+  // stored or sent: the ones in sycamore.toml, and the store's, which the
+  // wrapper keeps in step as secrets are read, set and deleted.
+  for (const secret of config.secrets.inConfig) {
+    toolResultRedactor.add(secret.label, ...secret.values);
+  }
+  const secretsBackend =
+    storeBackend && new RedactingSecretsBackend(storeBackend, toolResultRedactor);
+  const storeSecretsRedacted = secretsBackend ? await secretsBackend.preload() : 0;
+  log.info("tool results redact known secrets", {
+    count: toolResultRedactor.size,
+    fromConfig: config.secrets.inConfig.length,
+    fromStore: storeSecretsRedacted,
+  });
 
   // One-shot helpers scan at startup (M31.1). Drives the "Helpers"
   // section of the banner — operators see at boot how many helpers
@@ -564,7 +581,7 @@ async function main(): Promise<void> {
   });
   const memoryStrategy = resolveStrategy(config.memory.strategy);
   const aliasSummary: AliasSummaryEntry[] = Object.entries(aliasMap)
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([left], [right]) => left.localeCompare(right))
     .map(([name, entry]) => ({
       name,
       target: typeof entry === "string" ? entry : entry.model,
@@ -622,10 +639,10 @@ async function main(): Promise<void> {
   // restart. Flow B already reads the registry live per iteration; tool
   // execution is already live.
   const getEnabledTools = (): CanonicalToolDef[] =>
-    registry.getEnabledSchemas().map((s) => ({
-      name: s.name,
-      description: s.description,
-      input_schema: s.input_schema,
+    registry.getEnabledSchemas().map((schema) => ({
+      name: schema.name,
+      description: schema.description,
+      input_schema: schema.input_schema,
     }));
 
   // M33.8c: chat-driven image auto-attach allowlist for the chat socket.
@@ -885,10 +902,10 @@ async function main(): Promise<void> {
 
     if (config.startupSummary) {
       const allTools = registry.listAll();
-      const enabledSet = new Set(registry.getEnabled().map((t) => t.name));
-      const tools: ToolSummaryEntry[] = allTools.map((t) => ({
-        name: t.name,
-        enabled: enabledSet.has(t.name),
+      const enabledSet = new Set(registry.getEnabled().map((tool) => tool.name));
+      const tools: ToolSummaryEntry[] = allTools.map((tool) => ({
+        name: tool.name,
+        enabled: enabledSet.has(tool.name),
       }));
       process.stdout.write(
         renderStartupSummary({

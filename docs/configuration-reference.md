@@ -777,6 +777,30 @@ can't be opened with the new one. There's no automated re-key in v1 (decrypt
 with old, re-encrypt with new). Future backends (`pass`, `keepassxc`, `vault`, system keyring) will plug
 in without core changes.
 
+### Secrets in tool results
+
+Sycamore replaces every secret value it knows about with a placeholder in what
+tools return, before the result is stored, sent to the provider or seen by
+memory. `shell_exec` output is redacted before it's written to the shell-output
+buffer files too. If the agent runs `cat ~/.sycamore/sycamore.toml` or a helper prints its
+environment, the key comes back as `[redacted secret: providers.anthropic.api_key]`
+and the log shows a warning naming the tool and the secret.
+
+It knows about:
+
+- every `api_key`, `password`, `passphrase`, `token` and `secret` value in
+  `sycamore.toml`, in any table, and the password in `[database] connection`;
+- every secret in the store, loaded at startup, and any secret added, changed or
+  deleted after that (a secret set with `sycamore secret set` while the daemon
+  runs is added the first time the agent uses it).
+
+It matches exact values, including a value escaped inside JSON. A value shorter
+than 8 characters isn't redacted, because it would match ordinary text. An
+encoded or split value gets through, and so does a secret Sycamore doesn't hold,
+such as a helper's own credentials file. This catches the accidental read; it
+isn't a barrier against an agent working around it. The agent runs as the same
+user as the daemon, so the OS is still what protects the files themselves.
+
 ---
 
 ## Context TOC blocks

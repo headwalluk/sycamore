@@ -16,8 +16,9 @@
  *   - Binary output is described via `file -b`; inline is a one-line note (no
  *     garbled bytes in context).
  *
- * The buffer directory is owner-private (0700): buffered command output can
- * contain sensitive data, so `ensureShellOutputDir` gates the mode at startup
+ * Known secrets are redacted before anything is written. The buffer directory
+ * is owner-private (0700): buffered command output can still contain sensitive
+ * data, so `ensureShellOutputDir` gates the mode at startup
  * and repairs or fails loud. Files are age-reaped by the `shell_output`
  * housekeeping target (`pruneShellOutputBuffers`).
  */
@@ -28,6 +29,7 @@ import { chmodSync, mkdirSync, statSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { log } from "../../lib/log.js";
+import { toolResultRedactor } from "../../lib/secret-redactor.js";
 import { pruneFilesOlderThan, type FilePruneResult } from "../../lib/prune-old-files.js";
 import { estimateTokens } from "../../memory/token-estimator.js";
 import { FILE_PERMISSIONS, GROUP_WORLD_BITS, PERMISSION_BITS_MASK } from "../../constants.js";
@@ -112,12 +114,16 @@ function looksBinary(text: string): boolean {
   const sample = text.slice(0, BINARY_SAMPLE_CHARS);
   if (sample.length === 0) return false;
   let replacements = 0;
-  for (let i = 0; i < sample.length; i++) {
-    const code = sample.charCodeAt(i);
-    if (code === NUL_CODE) return true;
+  let hasNul = false;
+  for (let index = 0; index < sample.length; index++) {
+    const code = sample.charCodeAt(index);
+    if (code === NUL_CODE) {
+      hasNul = true;
+      break;
+    }
     if (code === REPLACEMENT_CHAR_CODE) replacements++;
   }
-  return replacements / sample.length > BINARY_REPLACEMENT_RATIO;
+  return hasNul || replacements / sample.length > BINARY_REPLACEMENT_RATIO;
 }
 
 /** Truncate a head slice to at most `cap` chars, marking the cut. */
@@ -160,10 +166,20 @@ function describeFile(path: string): Promise<string | undefined> {
  * (possibly rewritten) inline text plus buffering metadata.
  */
 export async function bufferStream(
-  text: string,
+  rawText: string,
   stream: StreamName,
   config: OutputBufferConfig,
 ): Promise<BufferedStream> {
+  // Known secrets are replaced before the file is written, so the buffer never
+  // holds what the tool result wouldn't (see src/lib/secret-redactor.ts).
+  const redaction = toolResultRedactor.redact(rawText);
+  if (redaction.labels.length > 0) {
+    log.warn("shell_exec: removed secrets from buffered output", {
+      stream,
+      secrets: redaction.labels,
+    });
+  }
+  const text = redaction.text;
   const bytes = Buffer.byteLength(text, "utf8");
   // Empty streams aren't worth a file.
   if (text.length === 0) return { text, bytes: 0, truncated: false };

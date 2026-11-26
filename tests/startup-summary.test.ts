@@ -18,7 +18,7 @@ function makeConfig(overrides: Partial<SycamoreConfig> = {}): SycamoreConfig {
       anthropicApiKey: undefined,
       openrouterApiKey: undefined,
     },
-    secrets: { passphrase: undefined },
+    secrets: { passphrase: undefined, inConfig: [] },
     mcp: { servers: [], healthCheckIntervalSeconds: 3600, requestTimeoutSeconds: 30 },
     activity: {
       hook: undefined,

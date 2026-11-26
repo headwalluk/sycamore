@@ -15,8 +15,8 @@
  * `git describe` in a checkout whose tags stopped at v0.14.0. The
  * agent can read `sycamore.toml` to answer questions like "why isn't
  * the OpenAI provider configured?" but should treat it as
- * operator-owned: don't write under `~/.sycamore/` in normal use,
- * and redact API keys / secrets when echoing fragments back to chat.
+ * operator-owned: don't write under `~/.sycamore/` in normal use.
+ * Its secrets reach the agent redacted (`src/lib/secret-redactor.ts`).
  *
  * Resolved (absolute) paths only — the block is read by the model,
  * not the operator, and the model shouldn't have to expand tildes.
@@ -105,7 +105,7 @@ export function renderDirectoryHintsBlock(inputs: DirectoryHintInputs): SystemBl
     describeInstall(inputs),
     `Sycamore's documentation is in ${trim(inputs.docs)}/.`,
     "",
-    `Configuration and runtime state for this agent live under ${sycamoreDir}/. Read ${sycamoreDir}/sycamore.toml when diagnosing config problems (provider keys, gateway settings, model aliases). When echoing any fragment of sycamore.toml in chat, redact API keys and secrets — show "sk-ant-***" rather than the full value. Don't write under ${sycamoreDir}/ in normal operation; treat it as operator-owned config.`,
+    `Configuration and runtime state for this agent live under ${sycamoreDir}/. You can read ${sycamoreDir}/sycamore.toml when diagnosing config problems (gateway settings, model aliases, which providers are set up). Sycamore replaces its API keys and passwords with "[redacted secret: <name>]" in what tools return; leave the placeholders as they are and don't try to recover the values. Don't write under ${sycamoreDir}/ in normal operation; treat it as operator-owned config.`,
   ].join("\n");
 
   return { text, cacheControl: "ephemeral" };

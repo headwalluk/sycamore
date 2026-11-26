@@ -9,6 +9,7 @@ import {
   pruneShellOutputBuffers,
   type OutputBufferConfig,
 } from "../src/tools/shell-exec/output-buffer.js";
+import { toolResultRedactor } from "../src/lib/secret-redactor.js";
 
 describe("shell_exec bounded output (M47)", () => {
   let dir: string;
@@ -36,6 +37,31 @@ describe("shell_exec bounded output (M47)", () => {
     expect(await readdir(dir)).toHaveLength(1);
   });
 
+  it("redacts a known secret from the file and the inline text, small or snipped", async () => {
+    const fakeKey = "sk-ant-fake-buffer-0123456789";
+    const label = "providers.anthropic.api_key";
+    toolResultRedactor.add(label, fakeKey);
+    const many = Array.from({ length: 10 }, (unusedValue, index) => `line-${index} ${fakeKey}`);
+
+    try {
+      const small = await bufferStream(
+        `key=${fakeKey}`,
+        "stdout",
+        config({ maxInlineTokens: 1000 }),
+      );
+      const large = await bufferStream(many.join("\n"), "stdout", config());
+
+      for (const result of [small, large]) {
+        const onDisk = await readFile(result.file as string, "utf8");
+        expect(onDisk).not.toContain(fakeKey);
+        expect(onDisk).toContain(`[redacted secret: ${label}]`);
+        expect(result.text).not.toContain(fakeKey);
+      }
+    } finally {
+      toolResultRedactor.remove(label);
+    }
+  });
+
   it("does not write a file for empty output", async () => {
     const result = await bufferStream("", "stderr", config());
     expect(result.text).toBe("");
@@ -45,7 +71,7 @@ describe("shell_exec bounded output (M47)", () => {
   });
 
   it("buffers large text: head + __SNIPPED__ + tail inline, full output in the file", async () => {
-    const lines = Array.from({ length: 10 }, (unusedValue, i) => `line-${i}`);
+    const lines = Array.from({ length: 10 }, (unusedValue, index) => `line-${index}`);
     const full = lines.join("\n");
 
     const result = await bufferStream(full, "stdout", config());
@@ -65,7 +91,7 @@ describe("shell_exec bounded output (M47)", () => {
   });
 
   it("writes buffered files owner-private (0600)", async () => {
-    const big = Array.from({ length: 40 }, (unusedValue, i) => `x${i}`).join("\n");
+    const big = Array.from({ length: 40 }, (unusedValue, index) => `x${index}`).join("\n");
     const result = await bufferStream(big, "stdout", config());
     const mode = statSync(result.file as string).mode & 0o777;
     expect(mode).toBe(0o600);

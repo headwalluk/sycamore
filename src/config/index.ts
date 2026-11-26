@@ -32,6 +32,7 @@ import {
   EMPTY_TOML_CONFIG,
 } from "./toml.js";
 import { buildDbConnection, parseNodeEnv, type DbConnection } from "./parsers.js";
+import { findConfigSecrets, type ConfigSecret } from "./secret-values.js";
 import { assertRsyncAvailable, resolveBackupConfig, type ResolvedBackupConfig } from "./backup.js";
 import {
   ACTIVITY_DEFAULTS,
@@ -110,6 +111,8 @@ export interface SycamoreConfig {
      * daemon refuses to start (loud failure, not silent degradation).
      */
     passphrase: string | undefined;
+    /** Every secret value in `sycamore.toml`, by TOML path, for redacting tool results. */
+    inConfig: ConfigSecret[];
   };
   mcp: {
     /** Remote MCP servers to connect to. Empty when none configured. */
@@ -315,6 +318,7 @@ export const config: SycamoreConfig = {
   },
   secrets: {
     passphrase: toml.secrets.passphrase,
+    inConfig: findConfigSecrets(toml),
   },
   mcp: {
     servers: toml.mcp.servers,
@@ -377,7 +381,7 @@ export const config: SycamoreConfig = {
       toml.chat.since_previous_minutes ?? MESSAGE_TIME_DEFAULTS.SINCE_PREVIOUS_MINUTES,
   },
   contextToc: {
-    dirs: (toml.context_toc.dirs ?? []).map((d) => expandPath(d, homedir())),
+    dirs: (toml.context_toc.dirs ?? []).map((dir) => expandPath(dir, homedir())),
     // Built-in self-docs path, but disabled under NODE_ENV=test so the
     // request builders stay hermetic — otherwise a host that happens to have
     // a real `~/.local/share/sycamore/docs/TOC.md` (e.g. after `npm run dev`)

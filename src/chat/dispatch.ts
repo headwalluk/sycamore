@@ -12,6 +12,7 @@
  */
 
 import { log } from "../lib/log.js";
+import { toolResultRedactor } from "../lib/secret-redactor.js";
 import type {
   CanonicalRequest,
   CanonicalResponse,
@@ -193,9 +194,9 @@ function partitionUnexecutedToolUse(content: ContentBlock[]): {
   safeContent: ContentBlock[];
 } {
   const toolUseIds = content
-    .filter((b): b is ToolUseBlock => b.type === "tool_use")
-    .map((b) => b.id);
-  const safeContent = content.filter((b) => b.type !== "tool_use");
+    .filter((block): block is ToolUseBlock => block.type === "tool_use")
+    .map((block) => block.id);
+  const safeContent = content.filter((block) => block.type !== "tool_use");
   return { toolUseIds, safeContent };
 }
 
@@ -244,8 +245,8 @@ function emitProgress(deps: DispatchDeps, event: DispatchProgressEvent): void {
 /** Join a response's text blocks into the model's narration for the round. */
 function narrationText(content: ContentBlock[]): string {
   return content
-    .filter((b): b is TextBlock => b.type === "text")
-    .map((b) => b.text)
+    .filter((block): block is TextBlock => block.type === "text")
+    .map((block) => block.text)
     .join("\n")
     .trim();
 }
@@ -389,8 +390,8 @@ export async function dispatchWithToolLoop(
       if (response.stopReason === "max_tokens") {
         allContent.push(...safeContent);
         const toolNames = response.content
-          .filter((b): b is ToolUseBlock => b.type === "tool_use")
-          .map((b) => b.name);
+          .filter((block): block is ToolUseBlock => block.type === "tool_use")
+          .map((block) => block.name);
         const explanation = await explainCutOff(
           currentRequest,
           safeContent,
@@ -434,7 +435,9 @@ export async function dispatchWithToolLoop(
       emitProgress(deps, { kind: "assistant_text", round: roundNumber, text: narration });
     }
 
-    const toolUseBlocks = response.content.filter((b): b is ToolUseBlock => b.type === "tool_use");
+    const toolUseBlocks = response.content.filter(
+      (block): block is ToolUseBlock => block.type === "tool_use",
+    );
 
     const toolResults = await executeTools(toolUseBlocks, deps, offeredToolNames, (event) =>
       emitProgress(deps, { ...event, round: roundNumber }),
@@ -453,7 +456,7 @@ export async function dispatchWithToolLoop(
     log.debug("dispatch: tool loop continuing", {
       flow: deps.flow,
       round: round + 1,
-      toolsCalled: toolUseBlocks.map((b) => b.name),
+      toolsCalled: toolUseBlocks.map((block) => block.name),
     });
   }
 
@@ -513,7 +516,11 @@ export async function executeTools(
       input: block.input,
     });
     const startedAt = Date.now();
-    const result = await executeOneTool(block, deps, offeredToolNames);
+    const result = redactToolResult(
+      await executeOneTool(block, deps, offeredToolNames),
+      block.name,
+      deps.flow,
+    );
     results.push(result);
     onToolEvent?.({
       kind: "tool_end",
@@ -597,7 +604,7 @@ async function executeOneTool(
       is_error: !result.success,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = toolResultRedactor.redact(err instanceof Error ? err.message : String(err)).text;
     log.error("dispatch: tool handler threw", {
       flow: deps.flow,
       name: block.name,
@@ -610,4 +617,36 @@ async function executeOneTool(
       is_error: true,
     };
   }
+}
+
+/**
+ * Replace any known secret value in a tool result with a named placeholder, before the result is
+ * stored or sent. See "Secrets in tool results" in docs/configuration-reference.md.
+ */
+function redactToolResult(result: ToolResultBlock, name: string, flow: FlowKind): ToolResultBlock {
+  const labels = new Set<string>();
+  const redactText = (text: string): string => {
+    const redaction = toolResultRedactor.redact(text);
+    for (const label of redaction.labels) {
+      labels.add(label);
+    }
+    return redaction.text;
+  };
+  const content =
+    typeof result.content === "string"
+      ? redactText(result.content)
+      : result.content.map((contentBlock) =>
+          contentBlock.type === "text"
+            ? { ...contentBlock, text: redactText(contentBlock.text) }
+            : contentBlock,
+        );
+  const isRedacted = labels.size > 0;
+  if (isRedacted) {
+    log.warn("dispatch: removed secrets from a tool result", {
+      flow,
+      name,
+      secrets: [...labels],
+    });
+  }
+  return isRedacted ? { ...result, content } : result;
 }

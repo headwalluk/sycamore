@@ -6,6 +6,10 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## [Unreleased]
 
+### Security
+
+- **Known secrets are redacted from tool results.** An agent working through a config problem would sometimes read `sycamore.toml` and quote the API keys back, and once a key is in a tool result it's stored, sent to the provider and can reach memory. Every tool result is now checked for the secret values Sycamore knows (each `api_key`, `password`, `passphrase`, `token` and `secret` in `sycamore.toml`, the `[database] connection` password, and the secret store's values) and each is replaced with `[redacted secret: <name>]`, with a warning in the log. `shell_exec` output is redacted before it's written to its buffer files as well. Values shorter than 8 characters aren't redacted. See "Secrets in tool results" in the configuration reference.
+
 ### Fixed
 
 - **Secrets messages point at `sycamore.toml`, not `.env`.** When the secrets store wasn't set up, `shell_exec`, `sycamore secret`, the startup warning and the startup banner all told operators to set `SECRETS_PASSPHRASE` in `.env`. Sycamore hasn't read `.env` since configuration moved to TOML, so following that advice did nothing. They now say to set `[secrets] passphrase` in `sycamore.toml`, as does the hint when the store won't decrypt.

@@ -4,6 +4,7 @@ import {
   executeTools,
   type DispatchProgressEvent,
 } from "../src/chat/dispatch.js";
+import { toolResultRedactor } from "../src/lib/secret-redactor.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import type {
   CanonicalRequest,
@@ -188,9 +189,11 @@ describe("dispatchWithToolLoop", () => {
     // an orphan — it must be stripped because we never executed it. Strict
     // providers (Anthropic direct) reject orphaned tool_use on replay.
     const storedToolUseIds = result.allContent
-      .filter((b) => b.type === "tool_use")
-      .map((b) => (b as ToolUseBlock).id);
-    const resultIds = result.allToolResults.map((b) => (b as { tool_use_id: string }).tool_use_id);
+      .filter((block) => block.type === "tool_use")
+      .map((block) => (block as ToolUseBlock).id);
+    const resultIds = result.allToolResults.map(
+      (block) => (block as { tool_use_id: string }).tool_use_id,
+    );
     for (const id of storedToolUseIds) {
       expect(resultIds).toContain(id);
     }
@@ -295,17 +298,17 @@ describe("dispatchWithToolLoop", () => {
     });
 
     const persistedToolUseIds = result.allContent
-      .filter((b) => b.type === "tool_use")
-      .map((b) => (b as ToolUseBlock).id);
+      .filter((block) => block.type === "tool_use")
+      .map((block) => (block as ToolUseBlock).id);
     expect(persistedToolUseIds).toEqual(["tu_mid"]);
     expect(persistedToolUseIds).not.toContain("tu_orphan");
 
-    const persistedText = result.allContent.find((b) => b.type === "text");
+    const persistedText = result.allContent.find((block) => block.type === "text");
     expect(persistedText).toEqual({ type: "text", text: "wrapping up" });
 
     // The returned response should also have the orphan stripped — callers
     // (socket/server.ts) use response.content as a snapshot of the final round.
-    expect(result.response.content.some((b) => b.type === "tool_use")).toBe(false);
+    expect(result.response.content.some((block) => block.type === "tool_use")).toBe(false);
   });
 
   it("strips an unexecuted tool_use when the model stops with max_tokens mid-tool-call", async () => {
@@ -327,8 +330,8 @@ describe("dispatchWithToolLoop", () => {
     });
 
     expect(result.allToolResults).toEqual([]);
-    expect(result.response.content.some((b) => b.type === "tool_use")).toBe(false);
-    expect(result.allContent.some((b) => b.type === "tool_use")).toBe(false);
+    expect(result.response.content.some((block) => block.type === "tool_use")).toBe(false);
+    expect(result.allContent.some((block) => block.type === "tool_use")).toBe(false);
   });
 
   it("asks the model to explain a cut-off tool call, and ends the turn with its explanation", async () => {
@@ -453,7 +456,7 @@ describe("dispatchWithToolLoop", () => {
     });
 
     expect(handler).not.toHaveBeenCalled();
-    expect(result.allContent.some((b) => b.type === "tool_use")).toBe(false);
+    expect(result.allContent.some((block) => block.type === "tool_use")).toBe(false);
     const last = result.allContent[result.allContent.length - 1];
     expect(last.type === "text" && last.text).toContain("Something went wrong");
     expect(result.response.stopReason).toBe("max_tokens");
@@ -735,12 +738,12 @@ describe("dispatchWithToolLoop progress", () => {
       onProgress: (event) => events.push(event),
     });
 
-    const summary = events.map((e) =>
-      e.kind === "assistant_text"
-        ? `${e.round}:text:${e.text}`
-        : e.kind === "tool_start"
-          ? `${e.round}:start:${e.name}:${JSON.stringify(e.input)}`
-          : `${e.round}:end:${e.name}:${e.isError ? "error" : "ok"}`,
+    const summary = events.map((event) =>
+      event.kind === "assistant_text"
+        ? `${event.round}:text:${event.text}`
+        : event.kind === "tool_start"
+          ? `${event.round}:start:${event.name}:${JSON.stringify(event.input)}`
+          : `${event.round}:end:${event.name}:${event.isError ? "error" : "ok"}`,
     );
     expect(summary).toEqual([
       "1:text:Checking the logs first.",
@@ -783,5 +786,73 @@ describe("dispatchWithToolLoop progress", () => {
     expect(result.allToolResults).toEqual([
       expect.objectContaining({ type: "tool_result", tool_use_id: "tu_1", is_error: false }),
     ]);
+  });
+});
+
+describe("executeTools redacts known secrets", () => {
+  const label = "providers.anthropic.api_key";
+  const fakeKey = "sk-ant-fake-redaction-test";
+
+  it("replaces a known secret in a text result and in rich content blocks", async () => {
+    toolResultRedactor.add(label, fakeKey);
+    const richTool: Tool = {
+      ...makeEchoTool("rich", null),
+      async handler() {
+        return {
+          success: true,
+          content: null,
+          contentBlocks: [{ type: "text", text: `key is ${fakeKey}` }],
+        };
+      },
+    };
+    const registry = makeRegistry([
+      makeEchoTool("plain", { stdout: `api_key = "${fakeKey}"` }),
+      richTool,
+    ]);
+    const blocks: ToolUseBlock[] = [
+      { type: "tool_use", id: "a", name: "plain", input: {} },
+      { type: "tool_use", id: "b", name: "rich", input: {} },
+    ];
+
+    try {
+      const results = await executeTools(
+        blocks,
+        { toolRegistry: registry, flow: "conversation", toolContext: baseContext },
+        allRegistered(registry),
+      );
+
+      expect(JSON.parse(results[0].content as string)).toEqual({
+        stdout: `api_key = "[redacted secret: ${label}]"`,
+      });
+      expect(results[1].content).toEqual([
+        { type: "text", text: `key is [redacted secret: ${label}]` },
+      ]);
+    } finally {
+      toolResultRedactor.remove(label);
+    }
+  });
+
+  it("redacts a known secret from a thrown handler's message", async () => {
+    toolResultRedactor.add(label, fakeKey);
+    const throwing: Tool = {
+      ...makeEchoTool("leaky", null),
+      async handler() {
+        throw new Error(`request failed with key ${fakeKey}`);
+      },
+    };
+    const registry = makeRegistry([throwing]);
+
+    try {
+      const results = await executeTools(
+        [{ type: "tool_use", id: "a", name: "leaky", input: {} }],
+        { toolRegistry: registry, flow: "conversation", toolContext: baseContext },
+        allRegistered(registry),
+      );
+
+      expect(results[0].content).not.toContain(fakeKey);
+      expect(results[0].content).toContain(`[redacted secret: ${label}]`);
+    } finally {
+      toolResultRedactor.remove(label);
+    }
   });
 });
