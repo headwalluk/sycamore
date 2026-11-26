@@ -6,6 +6,8 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-11-26
+
 ### Changed
 
 - **Starting a new conversation is instant.** `new` used to fold the conversation being left into memory first, an LLM call that could take several seconds with nothing on screen, so people pressed it again. The daemon now replies at once and folds that conversation in the background, after any turn still running in it. The conversation stays open, as before.

@@ -1,6 +1,6 @@
 {
   "name": "@headwall/sycamore",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Self-hosted, always-on AI agent",
   "author": "Paul Faulkner (https://headwall-hosting.com)",
   "license": "AGPL-3.0-only",
