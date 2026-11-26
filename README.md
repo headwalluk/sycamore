@@ -27,7 +27,7 @@ It's for people who are comfortable with Linux and want an agent they own outrig
 
 ## License
 
-Sycamore is licensed under the [GNU Affero General Public License v3.0](./LICENSE). Copyright (C) 2026 Headwall Networks Ltd, trading as Headwall Hosting.
+Sycamore is licensed under the [GNU Affero General Public License v3.0](./LICENSE). Copyright (c) 2026 Paul Faulkner.
 
 If you run a modified version of Sycamore as a service for other people, the AGPL requires you to share your changes with them under the same licence.
 
