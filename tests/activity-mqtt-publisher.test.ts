@@ -116,7 +116,9 @@ describe("attachMqttPublisher (aedes broker)", () => {
 
     // A subscriber connecting now must immediately receive the retained busy state.
     const got: string[] = [];
-    await subscribe("sycamore/test/state", (_t, payload) => got.push(JSON.parse(payload).state));
+    await subscribe("sycamore/test/state", (unusedT, payload) =>
+      got.push(JSON.parse(payload).state),
+    );
 
     await vi.waitFor(() => expect(got).toContain("busy"));
   });

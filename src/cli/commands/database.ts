@@ -56,6 +56,7 @@ export function postgresInvocation(connStr: string, leadingArgs: string[] = []):
   const url = new URL(connStr);
   const password = decodeURIComponent(url.password);
   url.password = "";
+  // eslint-disable-next-line no-restricted-properties -- the client process inherits the operator's environment
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (password !== "") env.PGPASSWORD = password;
   return { args: [...leadingArgs, url.toString()], env };
@@ -68,6 +69,7 @@ export function postgresInvocation(connStr: string, leadingArgs: string[] = []):
 export function mysqlInvocation(connStr: string): ClientInvocation {
   const url = new URL(connStr);
   const password = decodeURIComponent(url.password);
+  // eslint-disable-next-line no-restricted-properties -- the client process inherits the operator's environment
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (password !== "") env.MYSQL_PWD = password;
   const args = [

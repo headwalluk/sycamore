@@ -59,7 +59,7 @@ export function createRootProgram(options: RootProgramOptions = {}): Command {
     .enablePositionalOptions();
   const onJsonOutput = options.onJsonOutput;
   if (onJsonOutput !== undefined) {
-    program.hook("preAction", (_root: Command, actionCommand: Command) => {
+    program.hook("preAction", (unusedRoot: Command, actionCommand: Command) => {
       const isJsonOutput = actionCommand.opts().json === true;
       if (isJsonOutput) onJsonOutput();
     });

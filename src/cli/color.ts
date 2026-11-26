@@ -32,6 +32,7 @@ const ANSI = {
  * unit-testable without mutating the real environment / TTY.
  */
 export function colourEnabled(
+  // eslint-disable-next-line no-restricted-properties -- NO_COLOR and TERM are OS terminal conventions, not Sycamore settings
   env: NodeJS.ProcessEnv = process.env,
   isTTY: boolean = Boolean(process.stdout.isTTY),
 ): boolean {

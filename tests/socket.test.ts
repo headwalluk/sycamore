@@ -27,7 +27,7 @@ class StubProvider extends ModelProvider {
     nativeTools: false,
   };
 
-  async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
     return {
       content: [{ type: "text", text: "Hello from stub provider!" }],
       stopReason: "end_turn",
@@ -785,7 +785,7 @@ describe("ChatSocketServer", () => {
 
   it("marks a chat turn as failed when the provider throws, so the conversation isn't left busy", async () => {
     class FailingProvider extends StubProvider {
-      override async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+      override async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
         throw new Error("provider exploded");
       }
     }
@@ -1739,7 +1739,7 @@ describe("ChatSocketServer", () => {
       };
       private calls = 0;
 
-      async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+      async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
         this.calls += 1;
         if (this.calls === 1) {
           return {

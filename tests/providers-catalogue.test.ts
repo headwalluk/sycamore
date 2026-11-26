@@ -30,7 +30,7 @@ class FakeProvider extends ModelProvider {
     this.models = opts.models;
   }
 
-  async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
     throw new Error("not used in catalogue tests");
   }
 

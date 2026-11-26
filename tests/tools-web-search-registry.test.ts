@@ -10,7 +10,7 @@ import type {
 function makeBackend(name: string): WebSearchBackend {
   return {
     name,
-    async fetch(_: NormalizedWebSearchRequest): Promise<WebSearchBackendOutcome> {
+    async fetch(unused: NormalizedWebSearchRequest): Promise<WebSearchBackendOutcome> {
       return { ok: true, result: { results: [] } };
     },
   } as unknown as WebSearchBackend;

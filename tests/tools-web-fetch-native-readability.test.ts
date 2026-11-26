@@ -133,7 +133,7 @@ describe("nativeReadabilityBackend", () => {
   beforeAll(async () => {
     const started = await startFixtureServer({
       "/echo-accept-language": {
-        handler: (_url, res) => {
+        handler: (unusedUrl, res) => {
           const req = (res as unknown as { req: { headers: Record<string, string> } }).req;
           lastAcceptLanguage = req.headers["accept-language"];
           res.statusCode = 200;
@@ -175,21 +175,21 @@ describe("nativeReadabilityBackend", () => {
         body: HTML_ARTICLE,
       },
       "/redirect-once": {
-        handler: (_url, res) => {
+        handler: (unusedUrl, res) => {
           res.statusCode = 302;
           res.setHeader("location", "/redirect-final");
           res.end();
         },
       },
       "/redirect-loop": {
-        handler: (_url, res) => {
+        handler: (unusedUrl, res) => {
           res.statusCode = 302;
           res.setHeader("location", "/redirect-loop");
           res.end();
         },
       },
       "/big": {
-        handler: (_url, res) => {
+        handler: (unusedUrl, res) => {
           res.statusCode = 200;
           res.setHeader("content-type", "text/html; charset=utf-8");
           res.write("<html><body><article><h1>big</h1><p>");
@@ -199,7 +199,7 @@ describe("nativeReadabilityBackend", () => {
         },
       },
       "/slow": {
-        handler: (_url, res) => {
+        handler: (unusedUrl, res) => {
           setTimeout(() => {
             res.statusCode = 200;
             res.setHeader("content-type", "text/html");

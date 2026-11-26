@@ -159,7 +159,7 @@ describe("parseCoreRoutes", () => {
 
 describe("demotionBlocks", () => {
   it("offers every section not marked keep, and cuts big ones into parts", () => {
-    const long = Array.from({ length: 6 }, (_, i) => `- fact ${i} ${"word ".repeat(40)}`);
+    const long = Array.from({ length: 6 }, (unusedValue, i) => `- fact ${i} ${"word ".repeat(40)}`);
     const doc = parseCore(`# Core memory
 
 ## Email <!-- keep -->

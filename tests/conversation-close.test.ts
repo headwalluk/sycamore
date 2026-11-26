@@ -36,7 +36,7 @@ class StubProvider extends ModelProvider {
   };
   callCount = 0;
   isFailing = false;
-  async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
     this.callCount++;
     if (this.isFailing) {
       throw new Error("stub provider is down");

@@ -111,7 +111,7 @@ describe("brave web_search backend", () => {
         body: "Internal Server Error",
       },
       "/slow": {
-        handler: (_url, _req, res) => {
+        handler: (unusedUrl, unusedReq, res) => {
           // Never respond — let timeout trigger.
           setTimeout(() => {
             res.statusCode = 200;

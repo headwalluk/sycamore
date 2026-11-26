@@ -30,22 +30,21 @@ function headerSegments(header: string): string[] {
 function templateSettings(): TemplateSetting[] {
   const found: TemplateSetting[] = [];
   let section: string[] | null = null;
-  readFileSync(TEMPLATE_PATH, "utf-8")
-    .split("\n")
-    .forEach((rawLine, index) => {
-      const body = rawLine.trim().replace(/^#\s?/, "");
-      const header = body.match(/^(\[\[?)([A-Za-z0-9_.\-"/:]+)\]\]?\s*(#.*)?$/);
-      if (header) {
-        const segments = headerSegments(header[2] ?? "");
-        if (header[1] === "[[") segments[segments.length - 1] += "[]";
-        section = segments;
-        return;
-      }
-      const assignment = body.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=/);
-      if (assignment && section !== null) {
-        found.push({ section, key: assignment[1] ?? "", line: index + 1 });
-      }
-    });
+  const rawLines = readFileSync(TEMPLATE_PATH, "utf-8").split("\n");
+  for (const [index, rawLine] of rawLines.entries()) {
+    const body = rawLine.trim().replace(/^#\s?/, "");
+    const header = body.match(/^(\[\[?)([A-Za-z0-9_.\-"/:]+)\]\]?\s*(#.*)?$/);
+    if (header) {
+      const segments = headerSegments(header[2] ?? "");
+      if (header[1] === "[[") segments[segments.length - 1] += "[]";
+      section = segments;
+      continue;
+    }
+    const assignment = body.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+    if (assignment && section !== null) {
+      found.push({ section, key: assignment[1] ?? "", line: index + 1 });
+    }
+  }
   return found;
 }
 

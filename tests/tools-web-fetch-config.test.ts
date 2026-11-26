@@ -10,14 +10,14 @@ describe("parseWebFetchConfig", () => {
   it("returns defaults when the TOML section is absent", () => {
     const parsed = parseWebFetchConfig(undefined);
     expect(parsed.backend).toBe(DEFAULT_WEB_FETCH_BACKEND);
-    const { defaultLocale: _, ...expected } = WEB_FETCH_DEFAULTS;
+    const { defaultLocale: unused, ...expected } = WEB_FETCH_DEFAULTS;
     expect(parsed.tool).toEqual(expected);
   });
 
   it("returns defaults when the TOML section is an empty table", () => {
     const parsed = parseWebFetchConfig({});
     expect(parsed.backend).toBe(DEFAULT_WEB_FETCH_BACKEND);
-    const { defaultLocale: _, ...expected } = WEB_FETCH_DEFAULTS;
+    const { defaultLocale: unused, ...expected } = WEB_FETCH_DEFAULTS;
     expect(parsed.tool).toEqual(expected);
   });
 

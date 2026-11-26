@@ -36,7 +36,7 @@ class StubProvider extends ModelProvider {
   };
   callCount = 0;
   stopReason: "end_turn" | "max_tokens" = "end_turn";
-  async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
     this.callCount++;
     return {
       content: [{ type: "text", text: "## 2026-04-15\n\n- summarised tail\n" }],

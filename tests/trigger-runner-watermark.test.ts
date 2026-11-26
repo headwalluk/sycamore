@@ -243,7 +243,7 @@ describe("runTrigger — tool authority", () => {
       nativeTools: true,
     };
     private calls = 0;
-    async send(_req: CanonicalRequest): Promise<CanonicalResponse> {
+    async send(unusedReq: CanonicalRequest): Promise<CanonicalResponse> {
       this.calls++;
       const isFirstCall = this.calls === 1;
       return {
@@ -289,7 +289,7 @@ describe("runTrigger — tool authority", () => {
       toCanonicalSchema() {
         return { name: this.name, description: this.description, input_schema: this.input_schema };
       },
-      async handler(_input, context) {
+      async handler(unusedInput, context) {
         seenPrincipals.push(context.principalId);
         return { success: true, content: "ok" };
       },

@@ -28,7 +28,7 @@ export class InMemorySecretsBackend implements SecretsBackend {
   async list(): Promise<SecretListEntry[]> {
     return [...this.store.values()]
       .map((entry) => {
-        const { value: _value, ...rest } = entry;
+        const { value: unusedValue, ...rest } = entry;
         return rest;
       })
       .sort((a, b) => a.name.localeCompare(b.name));

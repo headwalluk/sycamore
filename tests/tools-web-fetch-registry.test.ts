@@ -10,7 +10,7 @@ import type {
 function makeBackend(name: string): WebFetchBackend {
   return {
     name,
-    async fetch(_: NormalizedWebFetchRequest): Promise<WebFetchBackendOutcome> {
+    async fetch(unused: NormalizedWebFetchRequest): Promise<WebFetchBackendOutcome> {
       return {
         ok: true,
         result: {

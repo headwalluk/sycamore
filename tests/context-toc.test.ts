@@ -127,9 +127,10 @@ describe("buildContextTocBlocks", () => {
   });
 
   it("truncates an over-budget body with a visible marker", () => {
-    const longBody = Array.from({ length: 400 }, (_, i) => `## Entry ${i} — file-${i}.md`).join(
-      "\n",
-    );
+    const longBody = Array.from(
+      { length: 400 },
+      (unusedValue, i) => `## Entry ${i} — file-${i}.md`,
+    ).join("\n");
     const dir = dirWithToc("big", longBody);
     const { text } = buildContextTocBlocks([dir], 20)[0];
     expect(text).toContain("truncated");

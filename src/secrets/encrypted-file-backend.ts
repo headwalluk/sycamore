@@ -128,7 +128,7 @@ export class EncryptedFileBackend implements SecretsBackend {
     await this.ensureLoaded();
     return [...this.cache.values()]
       .map((entry) => {
-        const { value: _value, ...rest } = entry;
+        const { value: unusedValue, ...rest } = entry;
         return rest;
       })
       .sort((a, b) => a.name.localeCompare(b.name));

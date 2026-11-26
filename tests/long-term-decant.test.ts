@@ -339,7 +339,7 @@ describe("splitting oversized topics", () => {
   it("cuts a single oversized section into parts, labelling the continuation", () => {
     const body =
       "# Big\n### Log\n" +
-      Array.from({ length: 40 }, (_, i) => `- entry ${i} ${"x".repeat(30)}`).join("\n");
+      Array.from({ length: 40 }, (unusedValue, i) => `- entry ${i} ${"x".repeat(30)}`).join("\n");
     const blocks = splitTopicIntoBlocks(body, 120);
     expect(blocks.length).toBeGreaterThan(2);
     expect(blocks[1].text.startsWith("### Log (continued)")).toBe(true);

@@ -69,7 +69,7 @@ function isKnownSectionPath(section: readonly string[]): boolean {
 
 /** Levenshtein distance, for "did you mean". */
 export function editDistance(left: string, right: string): number {
-  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  const previous = Array.from({ length: right.length + 1 }, (unusedValue, index) => index);
   for (let row = 1; row <= left.length; row++) {
     let diagonal = previous[0] ?? 0;
     previous[0] = row;

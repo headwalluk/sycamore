@@ -201,7 +201,7 @@ function createSecretListTool(backend: SecretsBackend): Tool<Record<string, neve
       return { name: this.name, description: this.description, input_schema: this.input_schema };
     },
 
-    async handler(_input, context): Promise<ToolResult<ListOutput>> {
+    async handler(unusedInput, context): Promise<ToolResult<ListOutput>> {
       const entries = await backend.list();
       log.debug("secret_list", {
         count: entries.length,

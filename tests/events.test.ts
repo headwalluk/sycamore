@@ -220,7 +220,7 @@ describe("POST /events", () => {
     ["an array as metadata", { kind: "deploy", metadata: ["a", "b"] }],
     ["a string as metadata", { kind: "deploy", metadata: "status=ok" }],
     ["metadata past the token limit", { kind: "deploy", metadata: { log: "y".repeat(20_000) } }],
-  ])("returns 400 and queues nothing for %s", async (_label, body) => {
+  ])("returns 400 and queues nothing for %s", async (unusedLabel, body) => {
     const response = await server.inject({
       method: "POST",
       url: "/events",

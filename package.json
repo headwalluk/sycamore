@@ -38,7 +38,7 @@
     "dev": "NODE_ENV=development tsx watch src/app.ts",
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/copy-build-assets.mjs",
     "start": "node dist/app.js",
-    "test": "vitest run",
+    "test": "vitest run && node --test tools/eslint-plugin-house/index.test.js",
     "test:watch": "vitest",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

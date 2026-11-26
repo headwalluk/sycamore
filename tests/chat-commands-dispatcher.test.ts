@@ -33,7 +33,7 @@ class StubProvider extends ModelProvider {
     cacheControl: false,
     nativeTools: false,
   };
-  async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
     return {
       content: [{ type: "text", text: "Generated Title" }],
       stopReason: "end_turn",

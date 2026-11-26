@@ -19,7 +19,7 @@ function makeConfig(overrides: Partial<WebSearchToolConfig> = {}): WebSearchTool
 function makeStubBackend(overrides: Partial<WebSearchBackend> = {}): WebSearchBackend {
   return {
     name: "stub",
-    async search(_req: NormalizedWebSearchRequest): Promise<WebSearchBackendOutcome> {
+    async search(unusedReq: NormalizedWebSearchRequest): Promise<WebSearchBackendOutcome> {
       return {
         ok: true,
         result: {

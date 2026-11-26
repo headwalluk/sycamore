@@ -185,7 +185,7 @@ function buildSpec(): Record<string, unknown> {
 }
 
 export async function openApiRoute(server: FastifyInstance): Promise<void> {
-  server.get("/openapi.json", async (_request, reply) => {
+  server.get("/openapi.json", async (unusedRequest, reply) => {
     void reply.type("application/json; charset=utf-8");
     return buildSpec();
   });

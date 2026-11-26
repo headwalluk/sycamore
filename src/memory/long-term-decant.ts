@@ -638,7 +638,7 @@ function removeSections(
   sections: DailySection[],
   done: ReadonlySet<number>,
 ): boolean {
-  const left = sections.filter((_, index) => !done.has(index + 1));
+  const left = sections.filter((unusedValue, index) => !done.has(index + 1));
   backupOrThrow(deps, dailyPath);
   if (left.length === 0) {
     unlinkSync(dailyPath);

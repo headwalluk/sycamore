@@ -81,7 +81,7 @@ export function createFakeHub(): FakeHub {
   const components = new Map<string, FakeComponent>();
   const corrupted = new Set<string>();
   const app = Fastify({ logger: false });
-  app.addContentTypeParser("application/zip", { parseAs: "buffer" }, (_request, body, done) =>
+  app.addContentTypeParser("application/zip", { parseAs: "buffer" }, (unusedRequest, body, done) =>
     done(null, body),
   );
 

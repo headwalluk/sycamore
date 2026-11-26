@@ -27,7 +27,7 @@ function stubFetch(
     signal: AbortSignal | undefined,
   ) => Response | Promise<Response>,
 ) {
-  const mock = vi.fn(async (_url: unknown, init: { body: string; signal?: AbortSignal }) => {
+  const mock = vi.fn(async (unusedUrl: unknown, init: { body: string; signal?: AbortSignal }) => {
     const body = JSON.parse(init.body) as { method: string; id?: number };
     if (body.method === "initialize") {
       return sse({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-06-18" } });
@@ -94,7 +94,7 @@ describe("extractRpcMessage", () => {
 
 describe("McpClient.discover", () => {
   it("returns the server's advertised tools", async () => {
-    stubFetch((_method, id) =>
+    stubFetch((unusedMethod, id) =>
       sse({
         jsonrpc: "2.0",
         id,
@@ -120,7 +120,9 @@ describe("McpClient.discover", () => {
   });
 
   it("substitutes an empty object schema when inputSchema is missing", async () => {
-    stubFetch((_method, id) => sse({ jsonrpc: "2.0", id, result: { tools: [{ name: "bare" }] } }));
+    stubFetch((unusedMethod, id) =>
+      sse({ jsonrpc: "2.0", id, result: { tools: [{ name: "bare" }] } }),
+    );
     const tools = await makeClient().discover();
     expect(tools[0].inputSchema).toEqual({ type: "object", properties: {} });
   });
@@ -128,7 +130,7 @@ describe("McpClient.discover", () => {
 
 describe("McpClient.callTool", () => {
   it("returns the call result content", async () => {
-    stubFetch((_method, id) =>
+    stubFetch((unusedMethod, id) =>
       sse({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "hello" }] } }),
     );
     const result = await makeClient().callTool("search", { q: "x" });
@@ -136,7 +138,7 @@ describe("McpClient.callTool", () => {
   });
 
   it("preserves isError on a tool-level failure", async () => {
-    stubFetch((_method, id) =>
+    stubFetch((unusedMethod, id) =>
       sse({
         jsonrpc: "2.0",
         id,
@@ -161,7 +163,7 @@ describe("McpClient error mapping", () => {
   });
 
   it("times out a response whose headers arrive but whose body never finishes", async () => {
-    stubFetch((_method, _id, signal) => {
+    stubFetch((unusedMethod, unusedId, signal) => {
       // Headers now; the body stays open until the request is aborted.
       const stalledBody = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -217,7 +219,7 @@ describe("McpClient error mapping", () => {
   });
 
   it("maps a JSON-RPC error to an rpc error carrying the code", async () => {
-    stubFetch((_method, id) =>
+    stubFetch((unusedMethod, id) =>
       sse({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } }),
     );
     await expect(makeClient().callTool("x", {})).rejects.toMatchObject({

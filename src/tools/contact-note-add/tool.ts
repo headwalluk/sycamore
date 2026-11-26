@@ -134,7 +134,7 @@ export function createContactNoteAddTool(
 
     async handler(
       input: ContactNoteAddInput,
-      _context: ToolContext,
+      unusedContext: ToolContext,
     ): Promise<ToolResult<ContactNoteAddOutput>> {
       const slug = input.slug.trim();
       const note = input.note.trim();

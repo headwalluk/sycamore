@@ -93,7 +93,7 @@ describe("searxng web_search backend", () => {
   beforeAll(async () => {
     const fixture = await startFixtureServer({
       "/search": {
-        handler: (url, _req, res) => {
+        handler: (url, unusedReq, res) => {
           lastRequestUrl = url;
           res.setHeader("Content-Type", "application/json");
           res.end(SEARXNG_SUCCESS_RESPONSE);
@@ -108,7 +108,7 @@ describe("searxng web_search backend", () => {
         body: "Internal Server Error",
       },
       "/slow/search": {
-        handler: (_url, _req, res) => {
+        handler: (unusedUrl, unusedReq, res) => {
           setTimeout(() => {
             res.statusCode = 200;
             res.end(SEARXNG_SUCCESS_RESPONSE);

@@ -45,7 +45,7 @@ describe("shell_exec bounded output (M47)", () => {
   });
 
   it("buffers large text: head + __SNIPPED__ + tail inline, full output in the file", async () => {
-    const lines = Array.from({ length: 10 }, (_, i) => `line-${i}`);
+    const lines = Array.from({ length: 10 }, (unusedValue, i) => `line-${i}`);
     const full = lines.join("\n");
 
     const result = await bufferStream(full, "stdout", config());
@@ -65,7 +65,7 @@ describe("shell_exec bounded output (M47)", () => {
   });
 
   it("writes buffered files owner-private (0600)", async () => {
-    const big = Array.from({ length: 40 }, (_, i) => `x${i}`).join("\n");
+    const big = Array.from({ length: 40 }, (unusedValue, i) => `x${i}`).join("\n");
     const result = await bufferStream(big, "stdout", config());
     const mode = statSync(result.file as string).mode & 0o777;
     expect(mode).toBe(0o600);

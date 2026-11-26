@@ -37,7 +37,7 @@ class StubProvider extends ModelProvider {
   ) {
     super();
   }
-  async send(_req: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedReq: CanonicalRequest): Promise<CanonicalResponse> {
     if (this.reply instanceof Error) throw this.reply;
     return {
       provider: "anthropic",

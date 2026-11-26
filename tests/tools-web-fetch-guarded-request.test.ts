@@ -35,7 +35,7 @@ const ROBOTS_BYTES = 600 * 1024;
 const ROBOTS_CAP_BYTES = 512 * 1024;
 
 function resolverFor(table: Record<string, string[]>): DnsResolver {
-  return (hostname, _options, callback) => {
+  return (hostname, unusedOptions, callback) => {
     const addresses = table[hostname];
     if (!addresses) {
       callback(Object.assign(new Error(`no such host ${hostname}`), { code: "ENOTFOUND" }), []);

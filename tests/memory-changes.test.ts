@@ -176,7 +176,7 @@ describe("normaliseTerms", () => {
       "WhatsApp",
       "Baileys",
     ]);
-    const many = Array.from({ length: 20 }, (_, index) => `term-${index}`);
+    const many = Array.from({ length: 20 }, (unusedValue, index) => `term-${index}`);
     expect(normaliseTerms(many)).toHaveLength(MEMORY_CHANGES_DEFAULTS.MAX_TERMS);
   });
 });

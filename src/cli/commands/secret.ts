@@ -145,6 +145,7 @@ export function registerSecretCommands(program: Command): void {
           if (opts.value !== undefined) {
             value = opts.value;
           } else if (opts.fromEnv) {
+            // eslint-disable-next-line no-restricted-properties -- --from-env reads the variable the operator named
             const envValue = process.env[opts.fromEnv];
             if (envValue === undefined) {
               throw new Error(`Environment variable "${opts.fromEnv}" is not set.`);
@@ -214,6 +215,7 @@ export function registerSecretCommands(program: Command): void {
     .action(async (opts: { fromEnv: string; as: string; label: string }) => {
       try {
         validateSecretName(opts.as);
+        // eslint-disable-next-line no-restricted-properties -- --from-env reads the variable the operator named
         const envValue = process.env[opts.fromEnv];
         if (envValue === undefined) {
           throw new Error(`Environment variable "${opts.fromEnv}" is not set.`);

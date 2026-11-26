@@ -50,6 +50,7 @@ export function checkDaemonWouldStart(
     process.execPath,
     [...process.execArgv, "--input-type=module", "--eval", script],
     {
+      // eslint-disable-next-line no-restricted-properties -- the trial daemon inherits the operator's environment
       env: { ...process.env, NODE_ENV: DAEMON_NODE_ENV },
       encoding: "utf-8",
       timeout: STARTUP_CHECK_TIMEOUT_MS,

@@ -37,7 +37,7 @@ class FakeProvider extends ModelProvider {
     this.models = models;
   }
 
-  async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
     throw new Error("not used in modality tests");
   }
 

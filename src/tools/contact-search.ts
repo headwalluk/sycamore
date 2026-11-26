@@ -90,7 +90,7 @@ export function createContactSearchTool(
 
     async handler(
       input: ContactSearchInput,
-      _context: ToolContext,
+      unusedContext: ToolContext,
     ): Promise<ToolResult<ContactSearchOutput>> {
       const all = await listContacts(deps.db);
       const q = (input.query ?? "").trim().toLowerCase();

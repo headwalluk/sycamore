@@ -307,7 +307,7 @@ function registerBareCodeBlockRule(turndown: TurndownService): void {
       const pre = node as unknown as PreLikeNode;
       return pre.nodeName === "PRE" && !wrapsCodeElement(pre);
     },
-    replacement: (_content, node) => {
+    replacement: (unusedContent, node) => {
       const pre = node as unknown as PreLikeNode;
       const code = (pre.textContent ?? "").replace(/^\n+|\n+$/g, "");
       const fence = codeFenceFor(code);

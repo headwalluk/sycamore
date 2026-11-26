@@ -397,6 +397,7 @@ export function createShellExecTool(
           };
         }
 
+        // eslint-disable-next-line no-restricted-properties -- the command inherits the daemon's environment, plus injected secrets
         childEnv = { ...process.env };
         const injected: string[] = [];
         for (const [envVar, secretName] of Object.entries(input.secrets)) {

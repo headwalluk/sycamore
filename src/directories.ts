@@ -137,6 +137,7 @@ export function resolveDirectories(
   // Bundled docs live under XDG_DATA_HOME (default ~/.local/share), separate
   // from operator-owned ~/.sycamore. Honour XDG_DATA_HOME only for the real
   // home — a homeOverride (tests) stays self-contained under its temp home.
+  // eslint-disable-next-line no-restricted-properties -- XDG_DATA_HOME is an OS convention, not a Sycamore setting
   const xdgDataHome = process.env.XDG_DATA_HOME?.trim();
   const dataHome = !homeOverride && xdgDataHome ? xdgDataHome : `${home}/.local/share`;
 

@@ -38,7 +38,7 @@ class StubProvider extends ModelProvider {
   };
   reply: string = "Generated — fallback headline";
   callCount = 0;
-  async send(_req: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedReq: CanonicalRequest): Promise<CanonicalResponse> {
     this.callCount += 1;
     return {
       provider: "anthropic",

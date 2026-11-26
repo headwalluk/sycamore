@@ -24,7 +24,7 @@ class FakeProvider extends ModelProvider {
     this.models = opts.models;
   }
 
-  async send(_request: CanonicalRequest): Promise<CanonicalResponse> {
+  async send(unusedRequest: CanonicalRequest): Promise<CanonicalResponse> {
     throw new Error("not used");
   }
 
@@ -117,7 +117,7 @@ describe("validateAliases", () => {
   it("defers to `sycamore model list --all` when the provider has many models (avoids drowning the terminal)", async () => {
     // Simulate an OpenRouter-sized catalogue — 300 models. Hint must
     // not try to inline them all.
-    const manyModels = Array.from({ length: 300 }, (_, i) => ({
+    const manyModels = Array.from({ length: 300 }, (unusedValue, i) => ({
       id: `openrouter/vendor/model-${i}`,
     }));
     const openrouter = new FakeProvider({

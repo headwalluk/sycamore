@@ -263,8 +263,8 @@ export interface DemoteBlock {
 /** The blocks offered for demotion: every section not marked keep, big ones in parts. */
 export function demotionBlocks(doc: CoreDocument, maxBlockTokens: number): DemoteBlock[] {
   const blocks: DemoteBlock[] = [];
-  doc.sections.forEach((section, sectionIndex) => {
-    if (section.keep) return;
+  for (const [sectionIndex, section] of doc.sections.entries()) {
+    if (section.keep) continue;
     const bullets = splitBullets(section.body);
     let current: number[] = [];
     let part = 1;
@@ -275,19 +275,19 @@ export function demotionBlocks(doc: CoreDocument, maxBlockTokens: number): Demot
         sectionIndex,
         heading: isWhole ? section.heading : `${section.heading} (part ${part})`,
         bulletIndexes: current,
-        text: current.map((i) => bullets[i]).join("\n"),
+        text: current.map((index) => bullets[index]).join("\n"),
       });
       part += 1;
       current = [];
     };
-    bullets.forEach((_, i) => {
-      const next = [...current, i];
-      const tokens = estimateTokens(next.map((n) => bullets[n]).join("\n"));
+    for (const bulletIndex of bullets.keys()) {
+      const next = [...current, bulletIndex];
+      const tokens = estimateTokens(next.map((index) => bullets[index]).join("\n"));
       if (tokens > maxBlockTokens && current.length > 0) flush();
-      current.push(i);
-    });
+      current.push(bulletIndex);
+    }
     flush();
-  });
+  }
   return blocks;
 }
 
@@ -575,7 +575,7 @@ export async function tidyCore(
         error: err,
       });
     }
-    doc.unfiled = doc.unfiled.filter((_, i) => i >= batch.length || !handled.has(i + 1));
+    doc.unfiled = doc.unfiled.filter((unusedValue, i) => i >= batch.length || !handled.has(i + 1));
   }
 
   // 2. Keep to the budget, once everything unfiled has been filed: unfiled facts
@@ -632,7 +632,7 @@ export async function tidyCore(
           .map((section, index) => {
             const remove = removeBySection.get(index);
             if (!remove) return section;
-            const kept = splitBullets(section.body).filter((_, i) => !remove.has(i));
+            const kept = splitBullets(section.body).filter((unusedValue, i) => !remove.has(i));
             return { ...section, body: kept.join("\n") };
           })
           .filter((section) => section.body.length > 0 || section.keep);

@@ -360,16 +360,16 @@ export function applyEdits(content: string, edits: readonly LineEdit[]): string 
   const { lines, hasTrailingNewline } = splitFile(content);
   const byLine = new Map(edits.map((edit) => [edit.line, edit]));
   const out: string[] = [];
-  lines.forEach((line, index) => {
+  for (const [index, line] of lines.entries()) {
     const edit = byLine.get(index + 1);
     if (!edit) {
       out.push(line);
-      return;
+      continue;
     }
     if (edit.action === EDIT_ACTION.replace && edit.text !== undefined) {
       out.push(edit.text);
     }
-  });
+  }
   const joined = out.join("\n");
   return hasTrailingNewline ? `${joined}\n` : joined;
 }

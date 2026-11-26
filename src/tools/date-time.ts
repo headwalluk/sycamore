@@ -52,7 +52,7 @@ export const dateTimeTool: Tool<Record<string, never>, DateTimeOutput> = {
     };
   },
 
-  async handler(_input: unknown, context?: ToolContext): Promise<ToolResult<DateTimeOutput>> {
+  async handler(unusedInput: unknown, context?: ToolContext): Promise<ToolResult<DateTimeOutput>> {
     const now = new Date();
     const locale = context?.locale ?? HARD_FALLBACK_LOCALE;
 

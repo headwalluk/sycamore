@@ -224,7 +224,7 @@ describe("sycamore-podman restore", () => {
   it.each([
     ["the second import", SSH_VOLUME],
     ["the first import", HOME_VOLUME],
-  ])("puts the previous data back and starts the agent when %s fails", (_label, failing) => {
+  ])("puts the previous data back and starts the agent when %s fails", (unusedLabel, failing) => {
     const result = runScript(["restore", AGENT, newHome, newSsh], { FAIL_IMPORT: failing });
 
     expect(result.status).not.toBe(0);

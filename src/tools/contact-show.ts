@@ -87,7 +87,7 @@ export function createContactShowTool(
 
     async handler(
       input: ContactShowInput,
-      _context: ToolContext,
+      unusedContext: ToolContext,
     ): Promise<ToolResult<ContactShowOutput>> {
       const slug = input.slug.trim();
       if (slug.length === 0) {

@@ -225,7 +225,7 @@ export function rootRoute(deps: RootRouteDeps = {}): (server: FastifyInstance) =
     // Serve the avatar as favicon.
     if (deps.avatarPath) {
       const avatarPath = deps.avatarPath;
-      server.get("/favicon.png", async (_request, reply) => {
+      server.get("/favicon.png", async (unusedRequest, reply) => {
         try {
           const data = readFileSync(avatarPath);
           void reply.type("image/png").send(data);
