@@ -12,6 +12,7 @@
  */
 
 import { log } from "../lib/log.js";
+import { reportCliError } from "./cli-error.js";
 import { createCliDb } from "./db.js";
 import { createRootProgram } from "./root-program.js";
 import { registerPrincipalCommands } from "./commands/principal.js";
@@ -35,30 +36,34 @@ import { registerAttachmentsCommands } from "./commands/attachments.js";
 // A `--json` command's stdout carries only its JSON; log lines go to stderr.
 const program = createRootProgram({ onJsonOutput: () => log.reserveStdout() });
 
-// Create the DB connection (shared across all commands).
-const db = createCliDb();
+let db: ReturnType<typeof createCliDb> | undefined;
+try {
+  // Create the DB connection (shared across all commands).
+  db = createCliDb();
 
-// Register command groups.
-registerPrincipalCommands(program, db);
-registerApikeyCommands(program, db);
-registerConversationCommands(program, db);
-registerTriggerCommands(program, db);
-registerDatabaseCommands(program, db);
-registerContactCommands(program, db);
-registerProgramCommands(program, db);
-registerMemoryCommands(program, db);
-registerAttachmentsCommands(program, db);
-registerHelpersCommands(program);
-registerHousekeepingCommands(program);
-registerCatalogCommands(program);
-registerVaultCommands(program);
-registerBackupCommands(program);
-registerComponentsCommands(program);
-registerModelCommands(program);
-registerSecretCommands(program);
+  // Register command groups.
+  registerPrincipalCommands(program, db);
+  registerApikeyCommands(program, db);
+  registerConversationCommands(program, db);
+  registerTriggerCommands(program, db);
+  registerDatabaseCommands(program, db);
+  registerContactCommands(program, db);
+  registerProgramCommands(program, db);
+  registerMemoryCommands(program, db);
+  registerAttachmentsCommands(program, db);
+  registerHelpersCommands(program);
+  registerHousekeepingCommands(program);
+  registerCatalogCommands(program);
+  registerVaultCommands(program);
+  registerBackupCommands(program);
+  registerComponentsCommands(program);
+  registerModelCommands(program);
+  registerSecretCommands(program);
 
-// Parse and execute.
-await program.parseAsync(process.argv);
-
-// Clean up.
-await db.destroy();
+  // Parse and execute.
+  await program.parseAsync(process.argv);
+} catch (error) {
+  reportCliError(error);
+} finally {
+  await db?.destroy();
+}

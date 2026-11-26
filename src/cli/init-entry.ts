@@ -38,7 +38,7 @@ program
     const result = runInit({ yes: opts.yes ?? false, rewriteUnits: opts.rewriteUnits ?? false });
     const stream = result.exitCode === 0 ? process.stdout : process.stderr;
     for (const line of result.output) stream.write(`${line}\n`);
-    process.exit(result.exitCode);
+    process.exitCode = result.exitCode;
   });
 
 await program.parseAsync(process.argv);

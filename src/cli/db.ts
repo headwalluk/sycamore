@@ -20,6 +20,7 @@ import { execFileSync } from "node:child_process";
 import knex, { type Knex } from "knex";
 import { config } from "../config/index.js";
 import { getMigrationsConfig } from "../db/migrations-config.js";
+import { CliError } from "./cli-error.js";
 
 /**
  * Create a Knex instance for CLI use. Reads the daemon's `config`
@@ -102,7 +103,7 @@ function assertDbFileOwnership(filename: string): void {
 
   const me = userInfo().username;
   const owner = resolveUsername(fileUid);
-  console.error(
+  throw new CliError(
     [
       `Error: Sycamore's database is owned by ${owner}, but this command was run as '${me}'.`,
       "CLI admin commands currently require running as the Sycamore owner.",
@@ -112,7 +113,6 @@ function assertDbFileOwnership(filename: string): void {
       "(The 'chat' command works for any user in the socket group.)",
     ].join("\n"),
   );
-  process.exit(1);
 }
 
 function resolveUsername(uid: number): string {

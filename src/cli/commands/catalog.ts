@@ -35,6 +35,7 @@ import { setCatalogEntryFields, type EntryEditOptions } from "../../catalog/edit
 import { catalogReadStats } from "../../catalog/reads.js";
 import { summariseEntry } from "../../catalog/summarise.js";
 import { isDailyFileName, MEMORY_CATALOG } from "../../memory/long-term-catalog.js";
+import { CliError } from "../cli-error.js";
 import { createCliDb } from "../db.js";
 
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -53,7 +54,7 @@ interface CatalogContext {
   toml: ReturnType<typeof loadTomlConfig>;
 }
 
-/** Resolve a catalog name to its directory, or exit with the list of catalogs. */
+/** Resolve a catalog name to its directory, or throw a `CliError` listing the catalogs. */
 function openCatalog(name: string): CatalogContext {
   const dirs = resolveDirectories();
   const toml = loadTomlConfig(`${dirs.sycamore}/sycamore.toml`);
@@ -62,17 +63,15 @@ function openCatalog(name: string): CatalogContext {
   };
   const dir = catalogs[name];
   if (!dir) {
-    console.error(`No catalog "${name}". Catalogs: ${Object.keys(catalogs).join(", ")}`);
-    process.exit(1);
+    throw new CliError(`No catalog "${name}". Catalogs: ${Object.keys(catalogs).join(", ")}`);
   }
   if (!existsSync(dir)) {
     // Usually means the command was run as the wrong user: the catalog lives
     // under the agent's own home directory.
-    console.error(
+    throw new CliError(
       `No ${name} catalog at ${dir}.\n` +
         `Run this as the agent's own user (the one the daemon runs as), whose ~/.sycamore holds its memory.`,
     );
-    process.exit(1);
   }
   return { name, dir, dirs, toml };
 }
@@ -92,18 +91,13 @@ function editOptions(ctx: CatalogContext): EntryEditOptions {
   };
 }
 
-/**
- * Run `work` holding the memory lock, or exit if a dream or decant holds it.
- * `work` must not call `process.exit`: that skips the release below and
- * leaves the lockfile behind. Set `process.exitCode` and return instead.
- */
+/** Runs `work` holding the memory lock, or throws a `CliError` if a dream or decant holds it. */
 async function withMemoryLock(ctx: CatalogContext, work: () => Promise<void>): Promise<void> {
   const release = await acquireProcessLock(`${ctx.dirs.data}/dream.lock`, {
     holder: LOCK_HOLDER,
   });
   if (!release) {
-    console.error("Memory is locked by a dream or housekeeping run. Try again in a minute.");
-    process.exit(1);
+    throw new CliError("Memory is locked by a dream or housekeeping run. Try again in a minute.");
   }
   try {
     await work();
@@ -144,8 +138,7 @@ async function showCommand(name: string, slug: string): Promise<void> {
     console.log(`\n${entry.body}`);
   } catch (err) {
     if (err instanceof CatalogEntryError) {
-      console.error(err.message);
-      process.exit(1);
+      throw new CliError(err.message);
     }
     throw err;
   }
@@ -154,21 +147,18 @@ async function showCommand(name: string, slug: string): Promise<void> {
 async function setPinned(name: string, slug: string, isPinned: boolean): Promise<void> {
   const ctx = openCatalog(name);
 
-  // Validate before taking the lock: exiting while holding it would leave the
-  // lockfile behind and block the dream until it went stale.
+  // Validate before taking the lock, so a bad entry never holds up a dream.
   let entry: CatalogEntry;
   try {
     entry = readCatalogEntry(ctx.dir, slug);
   } catch (err) {
     if (err instanceof CatalogEntryError) {
-      console.error(err.message);
-      process.exit(1);
+      throw new CliError(err.message);
     }
     throw err;
   }
   if (!isTopic(entry)) {
-    console.error(`"${entry.slug}" is a daily file; only topics can be pinned.`);
-    process.exit(1);
+    throw new CliError(`"${entry.slug}" is a daily file; only topics can be pinned.`);
   }
 
   await withMemoryLock(ctx, async () => {
@@ -187,8 +177,7 @@ async function statsCommand(name: string, opts: { days: string }): Promise<void>
   const ctx = openCatalog(name);
   const days = Number(opts.days);
   if (!Number.isInteger(days) || days < 1) {
-    console.error(`--days must be a positive whole number, got "${opts.days}"`);
-    process.exit(1);
+    throw new CliError(`--days must be a positive whole number, got "${opts.days}"`);
   }
   const since = new Date(Date.now() - days * MILLIS_PER_DAY).toISOString();
   const db = createCliDb();

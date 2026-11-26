@@ -67,7 +67,7 @@ provider
       process.stdout.write("Restart the daemon to use it: systemctl --user restart sycamore\n");
     } catch (err) {
       process.stderr.write(`sycamore provider set-key: ${(err as Error).message}\n`);
-      process.exit(EXIT_FAILED);
+      process.exitCode = EXIT_FAILED;
     }
   });
 

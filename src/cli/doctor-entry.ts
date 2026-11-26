@@ -33,7 +33,8 @@ program
   .action(async (opts: { json?: boolean; all?: boolean; since?: string; live?: boolean }) => {
     if (opts.since !== undefined && !VERSION_PATTERN.test(opts.since)) {
       process.stderr.write(`--since takes a version such as 0.63.0, got "${opts.since}"\n`);
-      process.exit(DOCTOR_EXIT.failed);
+      process.exitCode = DOCTOR_EXIT.failed;
+      return;
     }
     const ctx = buildDoctorContext({
       all: opts.all ?? false,
@@ -42,7 +43,7 @@ program
     });
     const report = await runChecks(ctx, DOCTOR_CHECK_GROUPS);
     process.stdout.write(`${opts.json ? renderJson(report) : renderText(report)}\n`);
-    process.exit(exitStatusFor(report));
+    process.exitCode = exitStatusFor(report);
   });
 
 try {
@@ -51,5 +52,5 @@ try {
   // Doctor itself failed, not the agent it was checking.
   const message = err instanceof Error ? err.message : String(err);
   process.stderr.write(`sycamore doctor couldn't run: ${message}\n`);
-  process.exit(DOCTOR_EXIT.failed);
+  process.exitCode = DOCTOR_EXIT.failed;
 }
