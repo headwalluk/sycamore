@@ -6,6 +6,12 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 
 ## [Unreleased]
 
+### Changed
+
+- **Starting a new conversation is instant.** `new` used to fold the conversation being left into memory first, an LLM call that could take several seconds with nothing on screen, so people pressed it again. The daemon now replies at once and folds that conversation in the background, after any turn still running in it. The conversation stays open, as before.
+- **`new` folds the conversation you're leaving, not one from another surface.** A client can now name the conversation it's leaving with `conversation_id`; without it, the daemon folds the most recent socket conversation. It used to pick the most recent from any surface, so a chat started in the TUI could fold an unrelated thread. Older daemons ignore the new field.
+- **The nightly dream folds idle conversations.** Before reading short-term memory, the dream now folds every open conversation that has been idle for an hour or more (up to 20 a night, newest first). A thread nobody came back to used to keep its tail out of memory indefinitely.
+
 ## [1.0.3] - 2026-11-26
 
 ### Security

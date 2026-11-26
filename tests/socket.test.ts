@@ -14,6 +14,7 @@ import { clearProviders, registerProvider, ModelProvider } from "../src/provider
 import type { ProviderCapabilities } from "../src/providers/base.js";
 import type { CanonicalRequest, CanonicalResponse } from "../src/providers/types.js";
 import { ToolRegistry } from "../src/tools/registry.js";
+import { hasUnconsolidatedTurns } from "../src/memory/consolidation-executor.js";
 import { buildAgentProfile } from "../src/profile/index.js";
 import type { Tool } from "../src/tools/types.js";
 
@@ -94,12 +95,10 @@ function sendAndWaitForResponse(
     socket.write(JSON.stringify(msg) + "\n");
 
     const check = setInterval(() => {
-      for (let i = startLen; i < messages.length; i++) {
-        if (messages[i].type === expectedType) {
-          clearInterval(check);
-          resolve(messages[i]);
-          return;
-        }
+      const found = messages.slice(startLen).find((message) => message.type === expectedType);
+      if (found) {
+        clearInterval(check);
+        resolve(found);
       }
     }, 10);
   });
@@ -203,7 +202,7 @@ describe("ChatSocketServer", () => {
     // A long-lived client (sycamore-web holds its connection open) must not
     // hold shutdown hostage: server.close() alone waits for it forever.
     const { socket } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const clientClosed = new Promise<void>((resolve) => socket.on("close", () => resolve()));
     const stopped = server.stop().then(() => "stopped" as const);
@@ -255,7 +254,7 @@ describe("ChatSocketServer", () => {
     const { socket, messages } = await connectAndRead(socketPath);
 
     // Wait briefly for the welcome message.
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages.length).toBeGreaterThanOrEqual(1);
     expect(messages[0].type).toBe("welcome");
@@ -273,7 +272,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages[0].type).toBe("welcome");
     if (messages[0].type === "welcome") {
@@ -298,7 +297,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const reply = await sendAndWaitForResponse(
       socket,
@@ -328,7 +327,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const welcome = messages[0];
     expect(welcome.type).toBe("welcome");
@@ -361,7 +360,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages[0].type).toBe("welcome");
     if (messages[0].type === "welcome") {
@@ -379,7 +378,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages[0].type).toBe("welcome");
     if (messages[0].type === "welcome") {
@@ -397,7 +396,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages[0].type).toBe("welcome");
     if (messages[0].type === "welcome") {
@@ -413,7 +412,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages[0].type).toBe("welcome");
     if (messages[0].type === "welcome") {
@@ -444,7 +443,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages[0].type).toBe("welcome");
     if (messages[0].type === "welcome") {
@@ -470,7 +469,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages[0].type).toBe("welcome");
     if (messages[0].type === "welcome") {
@@ -500,7 +499,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(messages[0].type).toBe("welcome");
     if (messages[0].type === "welcome") {
@@ -516,7 +515,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const response = await sendAndWaitForResponse(
       socket,
@@ -554,7 +553,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await sendAndWaitForResponse(
       socket,
       { type: "chat", message: "Who am I?" },
@@ -573,7 +572,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const ack = await sendAndWaitForResponse(socket, { type: "new" }, messages, "new_conversation");
 
@@ -592,7 +591,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const ack = await sendAndWaitForResponse(socket, { type: "new" }, messages, "new_conversation");
 
@@ -610,7 +609,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const pong = await sendAndWaitForResponse(socket, { type: "ping" }, messages, "pong");
 
@@ -643,7 +642,7 @@ describe("ChatSocketServer", () => {
     const deadline = Date.now() + timeoutMs;
     while (!condition()) {
       if (Date.now() > deadline) throw new Error("timed out waiting");
-      await new Promise((r) => setTimeout(r, 10));
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
 
@@ -658,7 +657,7 @@ describe("ChatSocketServer", () => {
     );
     await server.start();
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     for (const conversationId of [first, second]) {
       socket.write(
@@ -681,7 +680,7 @@ describe("ChatSocketServer", () => {
     expect(fetchRefusal.type === "error" && fetchRefusal.attachment_id).toBe("att-robin-1");
 
     provider.release();
-    await waitUntil(() => messages.filter((m) => m.type === "response").length === 2);
+    await waitUntil(() => messages.filter((message) => message.type === "response").length === 2);
     const pong = await sendAndWaitForResponse(socket, { type: "ping" }, messages, "pong");
     expect(pong.type).toBe("pong");
     socket.end();
@@ -698,7 +697,7 @@ describe("ChatSocketServer", () => {
     await server.start();
     const busy = await connectAndRead(socketPath);
     const other = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     busy.socket.write(
       JSON.stringify({ type: "chat", message: "hi", conversation_id: conversationId }) + "\n",
@@ -714,7 +713,7 @@ describe("ChatSocketServer", () => {
     expect(refusal.type === "error" && refusal.message).toMatch(/handling too many requests/);
 
     provider.release();
-    await waitUntil(() => busy.messages.some((m) => m.type === "response"));
+    await waitUntil(() => busy.messages.some((message) => message.type === "response"));
     busy.socket.end();
     other.socket.end();
   });
@@ -735,7 +734,7 @@ describe("ChatSocketServer", () => {
     );
     await server.start();
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     const closed = new Promise<void>((resolve) => socket.on("close", () => resolve()));
     socket.on("error", () => undefined); // a reset is expected
 
@@ -743,11 +742,11 @@ describe("ChatSocketServer", () => {
     for (let request = 0; request < 20; request++) {
       socket.write(JSON.stringify({ type: "avatar" }) + "\n");
     }
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     socket.resume();
 
     await closed;
-    const avatarReplies = messages.filter((m) => m.type === "avatar_image").length;
+    const avatarReplies = messages.filter((message) => message.type === "avatar_image").length;
     expect(avatarReplies).toBeLessThan(20);
   });
 
@@ -756,7 +755,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const malformedLines = [
       "null",
@@ -793,7 +792,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     const err = await sendAndWaitForResponse(
       socket,
       { type: "chat", message: "hello" },
@@ -816,7 +815,7 @@ describe("ChatSocketServer", () => {
       override async send(request: CanonicalRequest): Promise<CanonicalResponse> {
         concurrentSends++;
         maxConcurrentSends = Math.max(maxConcurrentSends, concurrentSends);
-        await new Promise((r) => setTimeout(r, 100));
+        await new Promise((resolve) => setTimeout(resolve, 100));
         concurrentSends--;
         return super.send(request);
       }
@@ -830,7 +829,7 @@ describe("ChatSocketServer", () => {
 
     const first = await connectAndRead(socketPath);
     const second = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     await Promise.all([
       sendAndWaitForResponse(
@@ -852,8 +851,8 @@ describe("ChatSocketServer", () => {
       .where("conversation_id", convId)
       .orderBy("sequence")
       .select("sequence", "completed_at");
-    expect(turns.map((t) => t.sequence)).toEqual([1, 2]);
-    expect(turns.every((t) => t.completed_at !== null)).toBe(true);
+    expect(turns.map((turn) => turn.sequence)).toEqual([1, 2]);
+    expect(turns.every((turn) => turn.completed_at !== null)).toBe(true);
     first.socket.end();
     second.socket.end();
   });
@@ -861,7 +860,7 @@ describe("ChatSocketServer", () => {
   it("waits for a running turn before parking its conversation", async () => {
     class SlowProvider extends StubProvider {
       override async send(request: CanonicalRequest): Promise<CanonicalResponse> {
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((resolve) => setTimeout(resolve, 300));
         return super.send(request);
       }
     }
@@ -874,7 +873,7 @@ describe("ChatSocketServer", () => {
 
     const chatter = await connectAndRead(socketPath);
     const parker = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     chatter.socket.write(
       JSON.stringify({ type: "chat", message: "slow one", conversation_id: convId }) + "\n",
     );
@@ -900,7 +899,7 @@ describe("ChatSocketServer", () => {
   it("stop() lets a running chat turn finish and refuses new messages meanwhile", async () => {
     class SlowProvider extends StubProvider {
       override async send(request: CanonicalRequest): Promise<CanonicalResponse> {
-        await new Promise((r) => setTimeout(r, 200));
+        await new Promise((resolve) => setTimeout(resolve, 200));
         return super.send(request);
       }
     }
@@ -910,7 +909,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     socket.write(JSON.stringify({ type: "chat", message: "slow one" }) + "\n");
     await vi.waitFor(async () => {
       expect(await db("turns").count({ n: "*" }).first()).toEqual({ n: 1 });
@@ -922,9 +921,13 @@ describe("ChatSocketServer", () => {
 
     const turn = await db("turns").first("completed_at");
     expect(turn?.completed_at).not.toBeNull();
-    await vi.waitFor(() => expect(messages.some((m) => m.type === "response")).toBe(true));
+    await vi.waitFor(() =>
+      expect(messages.some((message) => message.type === "response")).toBe(true),
+    );
     expect(
-      messages.some((m) => m.type === "error" && m.message === "The agent is shutting down."),
+      messages.some(
+        (message) => message.type === "error" && message.message === "The agent is shutting down.",
+      ),
     ).toBe(true);
   });
 
@@ -940,7 +943,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const err = await sendAndWaitForResponse(socket, { type: "dream" }, messages, "error");
 
@@ -961,7 +964,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const err = await sendAndWaitForResponse(socket, { type: "dream" }, messages, "error");
 
@@ -977,7 +980,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const err = await sendAndWaitForResponse(socket, { type: "dream" }, messages, "error");
 
@@ -990,7 +993,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const err = await sendAndWaitForResponse(
       // Send raw invalid JSON by writing directly.
@@ -1010,7 +1013,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const err = await sendAndWaitForResponse(
       socket,
@@ -1042,7 +1045,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const reply = await sendAndWaitForResponse(
       socket,
@@ -1066,7 +1069,7 @@ describe("ChatSocketServer", () => {
     await server.start();
 
     const { socket, messages } = await connectAndRead(socketPath);
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     const response = await sendAndWaitForResponse(
       socket,
@@ -1089,10 +1092,15 @@ describe("ChatSocketServer", () => {
   });
 
   describe("history & conversation list (protocol v2)", () => {
-    function completedTurn(convId: string, seq: number, q: string, a: string): Promise<string> {
+    function completedTurn(
+      convId: string,
+      seq: number,
+      question: string,
+      answer: string,
+    ): Promise<string> {
       return insertTurn(db, convId, seq, {
-        trigger: JSON.stringify({ kind: "human", text: q }),
-        assistant_blocks: JSON.stringify([{ type: "text", text: a }]),
+        trigger: JSON.stringify({ kind: "human", text: question }),
+        assistant_blocks: JSON.stringify([{ type: "text", text: answer }]),
         completed_at: new Date(Date.now() + seq * 1000).toISOString(),
         model: "stub-model",
         provider_name: "stub",
@@ -1122,7 +1130,7 @@ describe("ChatSocketServer", () => {
       if (page.type === "history_page") {
         expect(page.conversation_id).toBe(convId);
         expect(page.has_more).toBe(false);
-        expect(page.messages.map((m) => m.role)).toEqual([
+        expect(page.messages.map((message) => message.role)).toEqual([
           "user",
           "assistant",
           "user",
@@ -1184,7 +1192,7 @@ describe("ChatSocketServer", () => {
     it("pages history newest-first via before_sequence", async () => {
       const contactId = await seedSelfContact();
       const convId = await insertConversation(db, principalId, { contact_id: contactId });
-      for (let i = 1; i <= 4; i++) await completedTurn(convId, i, `Q${i}`, `A${i}`);
+      for (let seq = 1; seq <= 4; seq++) await completedTurn(convId, seq, `Q${seq}`, `A${seq}`);
 
       server = new ChatSocketServer(socketPath, makeDeps());
       await server.start();
@@ -1235,7 +1243,7 @@ describe("ChatSocketServer", () => {
         "history_page",
       );
       if (page.type === "history_page") {
-        expect(page.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+        expect(page.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
       }
       socket.end();
     });
@@ -1292,8 +1300,13 @@ describe("ChatSocketServer", () => {
       );
       expect(list.type).toBe("conversations_list");
       if (list.type === "conversations_list") {
-        expect(list.conversations.map((c) => c.title)).toEqual(["Newer", "Older"]);
-        expect(list.conversations.find((c) => c.id === older)?.turn_count).toBe(1);
+        expect(list.conversations.map((conversation) => conversation.title)).toEqual([
+          "Newer",
+          "Older",
+        ]);
+        expect(
+          list.conversations.find((conversation) => conversation.id === older)?.turn_count,
+        ).toBe(1);
       }
       socket.end();
     });
@@ -1323,7 +1336,9 @@ describe("ChatSocketServer", () => {
         "conversations_list",
       );
       if (list.type === "conversations_list") {
-        expect(list.conversations.map((c) => c.title)).toEqual(["Real conversation"]);
+        expect(list.conversations.map((conversation) => conversation.title)).toEqual([
+          "Real conversation",
+        ]);
       }
       socket.end();
     });
@@ -1353,7 +1368,7 @@ describe("ChatSocketServer", () => {
         "conversations_list",
       );
       if (list.type === "conversations_list") {
-        expect(list.conversations.map((c) => c.title)).toEqual([
+        expect(list.conversations.map((conversation) => conversation.title)).toEqual([
           "Real conversation",
           "morning-log-review (program)",
         ]);
@@ -1389,7 +1404,8 @@ describe("ChatSocketServer", () => {
           "conversations_list",
         );
         expect(
-          list.type === "conversations_list" && list.conversations.map((c) => c.title),
+          list.type === "conversations_list" &&
+            list.conversations.map((conversation) => conversation.title),
         ).toEqual(expected);
         socket.end();
         await server.stop();
@@ -1473,7 +1489,11 @@ describe("ChatSocketServer", () => {
         "conversations_list",
       );
       if (page1.type === "conversations_list") {
-        expect(page1.conversations.map((c) => c.title)).toEqual(["Real 0", "Real 1", "Real 2"]);
+        expect(page1.conversations.map((conversation) => conversation.title)).toEqual([
+          "Real 0",
+          "Real 1",
+          "Real 2",
+        ]);
         expect(page1.has_more).toBe(true);
       }
       socket.end();
@@ -1528,7 +1548,7 @@ describe("ChatSocketServer", () => {
       server = new ChatSocketServer(socketPath, makeDeps());
       await server.start();
       const { socket, messages } = await connectAndRead(socketPath);
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((resolve) => setTimeout(resolve, 50));
 
       const err = await sendAndWaitForResponse(socket, msg, messages, "error");
       expect(err.type).toBe("error");
@@ -1598,7 +1618,7 @@ describe("ChatSocketServer", () => {
       server = new ChatSocketServer(socketPath, makeDeps());
       await server.start();
       const { socket, messages } = await connectAndRead(socketPath);
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((resolve) => setTimeout(resolve, 50));
       const msg = { type: "info", conversation_id: 42 };
       const err = await sendAndWaitForResponse(socket, msg, messages, "error");
       if (err.type === "error") expect(err.message).toBe("info: conversation_id must be a string");
@@ -1612,7 +1632,7 @@ describe("ChatSocketServer", () => {
       server = new ChatSocketServer(socketPath, makeDeps());
       await server.start();
       const { socket, messages } = await connectAndRead(socketPath);
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((resolve) => setTimeout(resolve, 50));
 
       const response = await sendAndWaitForResponse(
         socket,
@@ -1622,6 +1642,84 @@ describe("ChatSocketServer", () => {
       );
       expect(response.type).toBe("response");
       if (response.type === "response") expect(response.conversation_id).toBe(ownConv);
+      socket.end();
+    });
+  });
+
+  describe("new: reply at once, fold in the background", () => {
+    async function seedConversation(origin: string, updatedAt: string): Promise<string> {
+      const contactId = await seedSelfContact();
+      const conversationId = await insertConversation(db, principalId, {
+        title: `From ${origin}`,
+        contact_id: contactId,
+        origin,
+        updated_at: updatedAt,
+      });
+      await insertTurn(db, conversationId, 1, { completed_at: updatedAt });
+      return conversationId;
+    }
+
+    async function connect(): Promise<{ socket: Socket; messages: ServerMessage[] }> {
+      server = new ChatSocketServer(
+        socketPath,
+        makeDeps({ aliases: { default: "stub/stub-model", fast: "stub/stub-model" } }),
+      );
+      await server.start();
+      const connection = await connectAndRead(socketPath);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return connection;
+    }
+
+    /** Wait until the conversation's tail has been folded, or give up. */
+    async function waitForFold(conversationId: string): Promise<boolean> {
+      const deadline = Date.now() + 3000;
+      let isFolded = !(await hasUnconsolidatedTurns(db, "standard-2026-04", conversationId));
+      while (!isFolded && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        isFolded = !(await hasUnconsolidatedTurns(db, "standard-2026-04", conversationId));
+      }
+      return isFolded;
+    }
+
+    it("replies before folding, then folds the previous socket conversation and leaves it open", async () => {
+      const previous = await seedConversation("socket", new Date().toISOString());
+      const { socket, messages } = await connect();
+      const startLen = messages.length;
+
+      await sendAndWaitForResponse(socket, { type: "new" }, messages, "new_conversation");
+
+      expect(messages[startLen]?.type).toBe("new_conversation");
+      expect(await waitForFold(previous)).toBe(true);
+      const row = await db("conversations").where("id", previous).first("status");
+      expect(row.status).toBe("active");
+      socket.end();
+    });
+
+    it("folds the conversation named in conversation_id, not the most recent one", async () => {
+      const named = await seedConversation("socket", "2026-11-20T10:00:00.000Z");
+      const mostRecent = await seedConversation("socket", new Date().toISOString());
+      const { socket, messages } = await connect();
+
+      await sendAndWaitForResponse(
+        socket,
+        { type: "new", conversation_id: named },
+        messages,
+        "new_conversation",
+      );
+
+      expect(await waitForFold(named)).toBe(true);
+      expect(await hasUnconsolidatedTurns(db, "standard-2026-04", mostRecent)).toBe(true);
+      socket.end();
+    });
+
+    it("never folds a conversation from another surface when no id is given", async () => {
+      const whatsapp = await seedConversation("whatsapp", new Date().toISOString());
+      const { socket, messages } = await connect();
+
+      await sendAndWaitForResponse(socket, { type: "new" }, messages, "new_conversation");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      expect(await hasUnconsolidatedTurns(db, "standard-2026-04", whatsapp)).toBe(true);
       socket.end();
     });
   });
@@ -1647,7 +1745,7 @@ describe("ChatSocketServer", () => {
       );
       await server.start();
       const connection = await connectAndRead(socketPath);
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((resolve) => setTimeout(resolve, 50));
       return connection;
     }
 
@@ -1671,7 +1769,7 @@ describe("ChatSocketServer", () => {
         turns_folded: 2,
         turns_discarded: 0,
       });
-      const types = messages.slice(startLen).map((m) => m.type);
+      const types = messages.slice(startLen).map((message) => message.type);
       expect(types).toEqual(["finalizing", "conversation_finalized"]);
       const row = await db("conversations").where("id", conversationId).first("status");
       expect(row.status).toBe("finalized");
@@ -1691,7 +1789,7 @@ describe("ChatSocketServer", () => {
       );
 
       expect(reply).toMatchObject({ memory: "discard", turns_folded: 0, turns_discarded: 3 });
-      const types = messages.slice(startLen).map((m) => m.type);
+      const types = messages.slice(startLen).map((message) => message.type);
       expect(types).toEqual(["conversation_finalized"]);
       const row = await db("conversations").where("id", conversationId).first("status");
       expect(row.status).toBe("finalized");
@@ -1805,7 +1903,7 @@ describe("ChatSocketServer", () => {
       );
       await server.start();
       const { socket, messages } = await connectAndRead(socketPath);
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((resolve) => setTimeout(resolve, 50));
 
       const startLen = messages.length;
       await sendAndWaitForResponse(socket, msg, messages, "response");
@@ -1816,7 +1914,9 @@ describe("ChatSocketServer", () => {
     it("sends narration and tool start/end as progress before the response when asked", async () => {
       const received = await chatWithTools({ type: "chat", message: "go", progress: true });
 
-      const types = received.map((m) => (m.type === "progress" ? `progress:${m.kind}` : m.type));
+      const types = received.map((message) =>
+        message.type === "progress" ? `progress:${message.kind}` : message.type,
+      );
       expect(types).toEqual([
         "progress:assistant_text",
         "progress:tool_start",
@@ -1826,11 +1926,11 @@ describe("ChatSocketServer", () => {
 
       const response = received[3];
       if (response.type !== "response") throw new Error("expected response last");
-      for (const m of received.slice(0, 3)) {
-        if (m.type !== "progress") throw new Error("expected progress");
-        expect(m.conversation_id).toBe(response.conversation_id);
-        expect(m.turn_id).toBe(response.turn_id);
-        expect(m.round).toBe(1);
+      for (const progress of received.slice(0, 3)) {
+        if (progress.type !== "progress") throw new Error("expected progress");
+        expect(progress.conversation_id).toBe(response.conversation_id);
+        expect(progress.turn_id).toBe(response.turn_id);
+        expect(progress.round).toBe(1);
       }
 
       const [text, start, end] = received;
@@ -1853,7 +1953,7 @@ describe("ChatSocketServer", () => {
 
     it("sends no progress messages when the chat did not opt in", async () => {
       const received = await chatWithTools({ type: "chat", message: "go" });
-      expect(received.map((m) => m.type)).toEqual(["response"]);
+      expect(received.map((message) => message.type)).toEqual(["response"]);
     });
   });
 });

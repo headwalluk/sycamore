@@ -76,15 +76,20 @@ export interface ChatMessage {
   progress?: boolean;
 }
 
+/**
+ * Start a fresh conversation. The reply comes at once; the conversation
+ * being left is folded into short-term memory in the background, and
+ * stays open. Nothing here closes a conversation: that's `finalize`.
+ */
 export interface NewConversationMessage {
   type: "new";
+  /** The conversation the client is leaving; omit for the most recent socket one. */
+  conversation_id?: string;
 }
 
 /**
  * Fold a conversation's live tail into short-term memory without
- * closing it. The conversation stays `active`, so it keeps its place
- * in a client's switcher — `new` is the verb that closes a thread.
- * Purely additive to the protocol: a client that never sends `park`
+ * closing it, so it keeps its place in a client's switcher. Purely additive to the protocol: a client that never sends `park`
  * behaves exactly as before.
  */
 export interface ParkConversationMessage {

@@ -862,7 +862,7 @@ export class ChatSocketServer {
         break;
 
       case "new":
-        await this.handleNewConversation(socket, principalId);
+        await this.handleNewConversation(socket, principalId, msg.conversation_id);
         break;
 
       case "park":
@@ -943,44 +943,23 @@ export class ChatSocketServer {
   }
 
   /**
-   * Create a new conversation and notify the client. Before allocating
-   * the new conversation, finalize the principal's most-recent active
-   * one — drains its remaining turns into short-term memory rather than
-   * silently losing the tail.
+   * Create a new conversation and reply at once. The conversation being left
+   * (the one named, or the most recent socket one) is folded into short-term
+   * memory in the background, after any turn running in it, so the new
+   * conversation's memory soon includes it. It stays open: closing is `finalize`.
    */
-  private async handleNewConversation(socket: Socket, principalId: string): Promise<void> {
+  private async handleNewConversation(
+    socket: Socket,
+    principalId: string,
+    leavingId?: string,
+  ): Promise<void> {
     try {
-      const previous = await this.deps
-        .db("conversations")
-        .where("principal_id", principalId)
-        .where("status", "active")
-        .whereNot("origin", CONVERSATION_ORIGIN.monologue)
-        .orderBy("updated_at", "desc")
-        .first("id");
-      const previousId = (previous?.id as string | undefined) ?? null;
-
-      if (previousId) {
-        const hasTail = await hasUnconsolidatedTurns(
-          this.deps.db,
-          this.deps.strategyName,
-          previousId,
-        );
-        if (hasTail) {
-          this.send(socket, { type: "finalizing", conversation_id: previousId });
-          await this.conversationGate.run(previousId, () =>
-            finalizeConversation(
-              {
-                db: this.deps.db,
-                aliases: this.deps.aliases,
-                shortTermDir: this.deps.shortTermDir,
-                strategyName: this.deps.strategyName,
-              },
-              this.deps.consolidationConfig,
-              previousId,
-            ),
-          );
-        }
-      }
+      const recent = leavingId
+        ? undefined
+        : await findMostRecentConversationByOrigin(this.deps.db, principalId, [
+            CONVERSATION_ORIGIN.socket,
+          ]);
+      const previousId = leavingId ?? (recent?.id as string | undefined) ?? null;
 
       const conversationId = await createConversation(this.deps.db, {
         principalId,
@@ -997,10 +976,49 @@ export class ChatSocketServer {
         locale: localeInfo.locale,
         locale_source: localeInfo.source,
       });
+
+      if (previousId) {
+        void this.foldInBackground(socket, previousId);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log.error("chat socket: failed to create conversation", { error: msg });
       this.send(socket, { type: "error", message: "Failed to create conversation" });
+    }
+  }
+
+  /**
+   * Fold a conversation's live tail into short-term memory, after any turn
+   * running in it. Never throws: a failure is logged, the conversation is left
+   * as it was, and the nightly dream folds it later.
+   */
+  private async foldInBackground(socket: Socket, conversationId: string): Promise<void> {
+    try {
+      const hasTail = await hasUnconsolidatedTurns(
+        this.deps.db,
+        this.deps.strategyName,
+        conversationId,
+      );
+      if (hasTail) {
+        this.send(socket, { type: "finalizing", conversation_id: conversationId });
+        await this.conversationGate.run(conversationId, () =>
+          finalizeConversation(
+            {
+              db: this.deps.db,
+              aliases: this.deps.aliases,
+              shortTermDir: this.deps.shortTermDir,
+              strategyName: this.deps.strategyName,
+            },
+            this.deps.consolidationConfig,
+            conversationId,
+          ),
+        );
+      }
+    } catch (error) {
+      log.warn("chat socket: folding the previous conversation failed; the dream will retry", {
+        conversationId,
+        error,
+      });
     }
   }
 
@@ -1166,8 +1184,8 @@ export class ChatSocketServer {
 
     let resolved: string;
     try {
-      const r = resolveAlias(alias, this.deps.aliases);
-      resolved = `${r.target.provider}/${r.target.model}`;
+      const resolution = resolveAlias(alias, this.deps.aliases);
+      resolved = `${resolution.target.provider}/${resolution.target.model}`;
     } catch (error) {
       log.debug("chat socket: not an alias, showing it as given", { alias, error });
       resolved = alias;
@@ -1306,8 +1324,8 @@ export class ChatSocketServer {
     // Resolve for the confirmation message.
     let resolved: string;
     try {
-      const r = resolveAlias(model, this.deps.aliases);
-      resolved = `${r.target.provider}/${r.target.model}`;
+      const resolution = resolveAlias(model, this.deps.aliases);
+      resolved = `${resolution.target.provider}/${resolution.target.model}`;
     } catch (error) {
       log.debug("chat socket: not an alias, using it as a direct target", { model, error });
       resolved = model;
@@ -2200,9 +2218,9 @@ export class ChatSocketServer {
 
       case "flush": {
         if (existsSync(dir)) {
-          const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
-          for (const f of files) {
-            rmSync(join(dir, f));
+          const files = readdirSync(dir).filter((file) => file.endsWith(".json"));
+          for (const file of files) {
+            rmSync(join(dir, file));
           }
           log.info("capture: flushed", { count: files.length, dir });
         }
@@ -2229,7 +2247,7 @@ export class ChatSocketServer {
     const dir = this.deps.capturesDir;
     let fileCount = 0;
     if (existsSync(dir)) {
-      fileCount = readdirSync(dir).filter((f) => f.endsWith(".json")).length;
+      fileCount = readdirSync(dir).filter((file) => file.endsWith(".json")).length;
     }
     return {
       type: "capture_status",

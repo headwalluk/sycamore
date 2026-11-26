@@ -29,6 +29,7 @@ import { THINKING_MODES } from "../providers/thinking.js";
 import type { CanonicalRequest } from "../providers/types.js";
 import { createVault, type PrunePolicy, type Vault } from "../vault/index.js";
 import { closeMonologues } from "../monologue/conversation.js";
+import { foldIdleConversations } from "./idle-conversation-fold.js";
 import {
   loadChangeRules,
   parseChangeLine,
@@ -197,9 +198,9 @@ export interface DreamResult {
 function readShortTermFiles(root: string): { name: string; content: string }[] {
   let entries: { name: string; isDir: boolean }[];
   try {
-    entries = readdirSync(root, { withFileTypes: true }).map((e) => ({
-      name: e.name,
-      isDir: e.isDirectory(),
+    entries = readdirSync(root, { withFileTypes: true }).map((entry) => ({
+      name: entry.name,
+      isDir: entry.isDirectory(),
     }));
   } catch (error) {
     if (!hasErrnoCode(error, "ENOENT")) {
@@ -236,7 +237,7 @@ function readShortTermFiles(root: string): { name: string; content: string }[] {
       }
     }
   }
-  return results.sort((a, b) => a.name.localeCompare(b.name));
+  return results.sort((left, right) => left.name.localeCompare(right.name));
 }
 
 /**
@@ -520,6 +521,28 @@ export async function runDream(deps: DreamDeps, config: DreamConfig): Promise<Dr
       log.error("dream: closing the inner monologue failed, dreaming without it", err);
     }
 
+    // 0b. Fold idle open conversations, so a thread nobody came back to (or
+    //     whose background fold after `new` failed) is dreamt tonight. The
+    //     same rule as step 0: a failure here doesn't cost the dream.
+    try {
+      await foldIdleConversations(
+        {
+          db: deps.db,
+          aliases: deps.aliases,
+          shortTermDir: deps.shortTermDir,
+          strategyName: deps.strategyName,
+        },
+        {
+          ...DEFAULT_CONSOLIDATION_CONFIG,
+          modelAlias: config.modelAlias,
+          temperature: config.temperature,
+          maxTokens: config.maxTokens,
+        },
+      );
+    } catch (err) {
+      log.error("dream: folding idle conversations failed, dreaming without them", err);
+    }
+
     // 1. Read short-term files across all per-contact subdirs + any
     //    grandfathered top-level files (M27.6).
     const shortTermFiles = readShortTermFiles(deps.shortTermDir);
@@ -539,7 +562,7 @@ export async function runDream(deps: DreamDeps, config: DreamConfig): Promise<Dr
     );
 
     // 3. Build the concatenated short-term content.
-    const shortTermContent = shortTermFiles.map((f) => f.content.trim()).join("\n\n---\n\n");
+    const shortTermContent = shortTermFiles.map((file) => file.content.trim()).join("\n\n---\n\n");
 
     // 4. Load the dream prompt and send to LLM. Local-time variables
     //    (current_date, current_datetime, timezone, utc_offset) are
@@ -581,8 +604,10 @@ export async function runDream(deps: DreamDeps, config: DreamConfig): Promise<Dr
 
     const response = await provider.send(request);
 
-    const textBlocks = response.content.filter((b) => b.type === "text");
-    const dreamText = textBlocks.map((b) => (b.type === "text" ? b.text : "")).join("\n\n");
+    const textBlocks = response.content.filter((block) => block.type === "text");
+    const dreamText = textBlocks
+      .map((block) => (block.type === "text" ? block.text : ""))
+      .join("\n\n");
 
     if (dreamText.trim().length === 0) {
       log.warn("dream: LLM returned empty response");

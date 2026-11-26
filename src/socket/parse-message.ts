@@ -34,7 +34,7 @@ const MESSAGE_FIELDS: Record<ClientMessage["type"], Record<string, FieldRule>> =
     conversation_id: { kind: "string", isRequired: false },
     progress: { kind: "boolean", isRequired: false },
   },
-  new: {},
+  new: { conversation_id: { kind: "string", isRequired: false } },
   park: { conversation_id: { kind: "string", isRequired: false } },
   finalize: { conversation_id: { kind: "string", isRequired: false } },
   ping: {},
@@ -104,19 +104,21 @@ export function parseClientMessage(raw: string): ParsedClientMessage {
   }
 
   const rules = MESSAGE_FIELDS[type];
+  let fieldError: string | undefined;
   for (const [field, rule] of Object.entries(rules)) {
     const value = parsed[field];
-    if (value === undefined) {
-      if (rule.isRequired) return { ok: false, error: `${type}: ${field} is required` };
-      continue;
+    if (value === undefined && rule.isRequired) {
+      fieldError = `${type}: ${field} is required`;
+    } else if (value !== undefined && !hasKind(value, rule.kind)) {
+      fieldError = `${type}: ${field} must be a ${rule.kind}`;
     }
-    if (!hasKind(value, rule.kind)) {
-      return { ok: false, error: `${type}: ${field} must be a ${rule.kind}` };
-    }
+    if (fieldError !== undefined) break;
   }
 
   // The checks above establish the fields the handlers rely on; the
   // remaining fields of finalize/upload/attachment_fetch are checked by
   // their handlers.
-  return { ok: true, message: parsed as unknown as ClientMessage };
+  return fieldError === undefined
+    ? { ok: true, message: parsed as unknown as ClientMessage }
+    : { ok: false, error: fieldError };
 }

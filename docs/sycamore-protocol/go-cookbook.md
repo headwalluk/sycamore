@@ -451,7 +451,7 @@ The server has no concept of slash commands. The CLI shipped with Sycamore parse
 | Operator types          | Client sends                                                           |
 | ----------------------- | ---------------------------------------------------------------------- |
 | `/info`                 | `{"type":"info"}`                                                      |
-| `/new`                  | `{"type":"new"}`                                                       |
+| `/new`                  | `{"type":"new","conversation_id":"<id>"}`                              |
 | `/park`                 | `{"type":"park","conversation_id":"<id>"}`                             |
 | `/dream`                | `{"type":"dream"}`                                                     |
 | `/models`               | `{"type":"models"}`                                                    |
@@ -507,7 +507,7 @@ func parseSlashCommand(line, currentConversationID string) (core.ClientMessage, 
     case "info":
         return core.ClientMessage{Type: "info"}, true
     case "new":
-        return core.ClientMessage{Type: "new"}, true
+        return core.ClientMessage{Type: "new", ConversationID: currentConversationID}, true
     case "park":
         return core.ClientMessage{Type: "park", ConversationID: currentConversationID}, true
     case "dream":
@@ -546,7 +546,7 @@ A `chat` round-trip can take 30+ seconds when the agent calls several tools. The
 
 - **Spinner / indeterminate progress.** The simplest answer. Start it when you send `chat`, stop it when `response` arrives.
 - **Ping during the wait.** Send `ping` every 5 seconds while waiting; if `pong` doesn't arrive, the connection is wedged. Treat as disconnected.
-- **Watch for side-channel messages.** `conversation_renamed` (auto-titler), `finalizing` (after `new`, `park` or a folding `finalize`, and only when there is something to drain). Neither blocks the wait, but render them when they arrive. Keep the `finalizing` wording neutral about which conversation is being folded: `new` drains the one you are leaving, `park` drains the one you are keeping.
+- **Watch for side-channel messages.** `conversation_renamed` (auto-titler), `finalizing` (when `new`, `park` or a folding `finalize` starts a fold, and only when there is something to drain; after `new` it arrives once `new_conversation` is in). Neither blocks the wait, but render them when they arrive. Keep the `finalizing` wording neutral about which conversation is being folded: `new` drains the one you are leaving, `park` drains the one you are keeping.
 - **Ask for progress.** Set `Progress: true` on the `chat` and the daemon sends a [`progress`](./server-messages.md#progress) message for the model's narration between tool calls and for each tool start and end. Only offer this when `welcome.agent.capabilities` includes `progress`.
 - **No partial answer.** Without `progress` you see nothing until the end. Either way, when the response lands, the entire `content` array (all tool round-trips included) lands at once.
 

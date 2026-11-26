@@ -359,39 +359,44 @@ One [`models_list`](./server-messages.md#models_list). The `current` field is th
 
 ## `new`
 
-Start a fresh conversation, first folding the previous one's unconsolidated tail into short-term memory. The fold is an LLM call and can take several seconds, so the daemon sends one `finalizing` message before it starts, then the `new_conversation` ack once the new conversation exists.
+Start a fresh conversation. The daemon creates it and replies at once with [`new_conversation`](./server-messages.md#new_conversation): there's no wait.
 
-The "previous" conversation is the principal's most recently updated open conversation from any surface (never the monologue). The daemon picks it; `new` doesn't take a `conversation_id`. That is usually the one the client is showing, but not always once a client has a switcher. To fold a particular conversation, send [`park`](#park) or [`finalize`](#finalize) with its id first.
+Then, in the background, it folds the conversation being left into short-term memory, so the new conversation's memory soon includes what was said there. The fold waits for any turn still running in that conversation, as [`park`](#park) does, and sends one [`finalizing`](./server-messages.md#finalizing) when it starts, if there's anything to fold. That arrives after `new_conversation`; a client can show it quietly or ignore it.
 
-`new` over the socket doesn't close the previous conversation. Its status stays `active`, so it still appears in [`conversations`](#conversations) and can be resumed by id. Use [`finalize`](#finalize) to close one.
+`conversation_id` names the conversation being left: send the one the client is showing. Without it, the daemon folds the principal's most recently updated open socket conversation, never one from another surface. A client with a switcher should always send it.
+
+`new` doesn't close the conversation being left. Its status stays `active`, so it still appears in [`conversations`](#conversations) and can be resumed by id. Use [`finalize`](#finalize) to close one.
 
 ### Schema
 
 ```ts
 {
   type: "new";
+  conversation_id?: string; // the conversation being left; added in 1.0.4
 }
 ```
+
+Daemons before 1.0.4 ignore `conversation_id`, so it's safe to send to any version.
 
 ### Example
 
 ```json
-{ "type": "new" }
+{ "type": "new", "conversation_id": "4f1c2a9e-1b2d-4c3e-9f8a-7d6e5c4b3a21" }
 ```
 
 ### Reply
 
-Up to one [`finalizing`](./server-messages.md#finalizing) immediately (only when there is an unconsolidated tail to fold; empty or already-consolidated conversations skip straight to the ack), followed by one [`new_conversation`](./server-messages.md#new_conversation) when the new conversation has been created.
+One [`new_conversation`](./server-messages.md#new_conversation) as soon as the conversation exists, then up to one [`finalizing`](./server-messages.md#finalizing) if the conversation being left had a tail to fold. A failed fold is logged on the daemon and not reported; the conversation keeps its tail live, and the nightly dream folds it later. A client that needs to know the fold landed should send [`park`](#park) first.
 
-A failed fold is logged on the daemon and not reported: the `new_conversation` still follows, and the previous conversation keeps its tail live. A client that needs to know the fold landed should `park` first. If creating the new conversation fails, the reply is one [`error`](./server-messages.md#error) (`"Failed to create conversation"`). The connection stays open.
+If `conversation_id` names a conversation the caller doesn't own, the reply is one [`error`](./server-messages.md#error) (`"Conversation not found"`). If creating the new conversation fails, the reply is one `error` (`"Failed to create conversation"`). The connection stays open.
 
 ---
 
 ## `park`
 
-Fold a conversation's unconsolidated tail into short-term memory and **leave the conversation open**. Same drain as [`new`](#new), without the part that closes the thread: the conversation keeps `status: "active"`, so it still appears in [`conversations`](#conversations) listings and a later `chat` resumes it normally.
+Fold a conversation's unconsolidated tail into short-term memory and **leave the conversation open**, while the client waits: the reply comes once the fold is done. The conversation keeps `status: "active"`, so it still appears in [`conversations`](#conversations) listings and a later `chat` resumes it normally.
 
-This exists for the end of a working session on a thread you are not finished with. `new` is for moving on; `park` is for setting something aside. The drain is what gets the conversation's content into the memory pipeline at all: consolidation otherwise only runs from the post-turn hook (threshold-gated, so it needs a further turn in that same conversation), and the nightly dream reads short-term files rather than raw turns. A conversation nobody returns to keeps its tail live indefinitely, and no scheduled job will collect it.
+This exists for the end of a working session on a thread you are not finished with. `new` also folds the conversation being left, but in the background; `park` is for when you want to know the fold has landed before you go on. Without either, consolidation only runs from the post-turn hook (threshold-gated, so it needs a further turn in that same conversation), until the nightly dream folds open conversations that have been idle for an hour or more.
 
 What the operator gives up by parking is the live tail: those turns now reach the model through memory rather than through conversation history. That is the intended trade at the end of a session, and the reason this is an explicit command rather than something the daemon does on its own.
 

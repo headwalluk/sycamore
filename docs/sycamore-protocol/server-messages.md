@@ -392,11 +392,11 @@ The connection stays open after an `error` unless the daemon also explicitly clo
 
 ## `finalizing`
 
-Side-channel notification sent immediately after a [`new`](./client-messages.md#new), a [`park`](./client-messages.md#park) or a [`finalize`](./client-messages.md#finalize) with `memory: "fold"`, when the conversation being drained has unconsolidated tail-end turns. The drain itself is a multi-second LLM call; clients should render this as _"folding conversation into memory…"_ so the operator knows what's happening rather than seeing a hang.
+Side-channel notification sent when a [`new`](./client-messages.md#new), a [`park`](./client-messages.md#park) or a [`finalize`](./client-messages.md#finalize) with `memory: "fold"` starts folding a conversation that has unconsolidated tail-end turns. For `park` and `finalize` it comes before the reply. For `new` it comes after `new_conversation`, because `new` replies at once and folds in the background. The drain itself is a multi-second LLM call; clients should render this as _"folding conversation into memory…"_ so the operator knows what's happening rather than seeing a hang.
 
 Keep that wording neutral about _which_ conversation. `new` drains the one being left behind; `park` drains the one being kept; `finalize` drains the one it names. The bundled CLI says "folding conversation into memory…" for both rather than naming a relationship that only holds for one of them.
 
-If there is nothing to consolidate (empty, or already drained), the daemon skips `finalizing` and goes straight to the ack: `new_conversation`, `conversation_parked` or `conversation_finalized`. The CLI client treats absence as "no wait expected."
+If there is nothing to consolidate (empty, or already drained), the daemon doesn't send `finalizing`. The CLI client treats absence as "no wait expected."
 
 ### Schema
 

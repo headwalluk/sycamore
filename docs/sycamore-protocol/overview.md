@@ -83,7 +83,7 @@ Every message has a `type: string` discriminator field. The full table:
 | `type`             | Purpose                                                           | Doc                                                                          |
 | ------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `chat`             | Send a user turn into the conversation, expect a `response` back  | [client-messages.md#chat](./client-messages.md#chat)                         |
-| `new`              | Finalise the current conversation, start a fresh one              | [client-messages.md#new](./client-messages.md#new)                           |
+| `new`              | Start a fresh conversation; fold the one being left in background | [client-messages.md#new](./client-messages.md#new)                           |
 | `park`             | Fold a conversation into memory, leaving it open                  | [client-messages.md#park](./client-messages.md#park)                         |
 | `finalize`         | Close a named conversation, folding or discarding its tail        | [client-messages.md#finalize](./client-messages.md#finalize)                 |
 | `ping`             | Liveness check                                                    | [client-messages.md#ping](./client-messages.md#ping)                         |
