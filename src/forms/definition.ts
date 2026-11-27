@@ -941,6 +941,21 @@ export function checkValues(definition: FormDefinition, raw: unknown): CheckValu
   return Object.keys(errors).length === 0 ? { ok: true, values } : { ok: false, errors };
 }
 
+/**
+ * Lookaround and backreferences: JavaScript runs them, but RE2 (Go's `regexp`, which the TUI
+ * uses) can't, so a client skips its own check of such a pattern.
+ */
+const NON_PORTABLE_PATTERN_SYNTAX = /\(\?<?[=!]|\\[1-9]|\\k</;
+
+/** The fields whose `pattern` a client using RE2 can't check as the person types. */
+export function nonPortablePatternFields(definition: FormDefinition): string[] {
+  return Object.entries(definition.schema.properties)
+    .filter(
+      ([, field]) => field.pattern !== undefined && NON_PORTABLE_PATTERN_SYNTAX.test(field.pattern),
+    )
+    .map(([name]) => name);
+}
+
 /** The names of a definition's secret fields. */
 export function secretFieldNames(definition: FormDefinition): string[] {
   return Object.entries(definition.schema.properties)

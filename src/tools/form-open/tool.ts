@@ -7,6 +7,7 @@
 
 import { findContactByPrincipal } from "../../contacts/queries.js";
 import { openForm, type FormSpec, type OpenFormDeps } from "../../forms/open.js";
+import { FORM_OPENED_BY } from "../../forms/store.js";
 import { log } from "../../lib/log.js";
 import type { Tool, ToolContext, ToolResult } from "../types.js";
 
@@ -135,7 +136,7 @@ export function createFormOpenTool(deps: FormOpenToolDeps): Tool<FormOpenInput, 
             : await findContactByPrincipal(context.db, context.principalId);
         const opened = await openForm(
           { db: context.db, ...deps },
-          { conversationId, contactId: contact?.id ?? null, spec },
+          { conversationId, contactId: contact?.id ?? null, openedBy: FORM_OPENED_BY.agent, spec },
         );
         if (opened.ok) {
           log.info("form_open: opened", {

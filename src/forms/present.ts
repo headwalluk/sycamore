@@ -1,6 +1,6 @@
 /**
  * What a form looks like to the person and to the agent. The person's `form` message carries
- * lines the daemon writes (who asked, where each secret goes), never text from the agent. The
+ * lines the daemon writes (who asked, where each answer goes), never text from the agent. The
  * agent's view is the transcript line and the hidden `formNote` on the result turn: plain answers
  * and the names of secrets stored, never a secret's value.
  */
@@ -16,6 +16,11 @@ export interface PresentContext {
   existingSecrets: ReadonlySet<string>;
 }
 
+/** The daemon's line under a plain field: the agent reads the answer. */
+export function plainDestination(agentName: string): string {
+  return `${agentName} will see this answer.`;
+}
+
 /** The daemon's line under a secret field, saying where its value goes. */
 export function secretDestination(name: string, agentName: string, isReplacing: boolean): string {
   const action = isReplacing
@@ -24,15 +29,14 @@ export function secretDestination(name: string, agentName: string, isReplacing: 
   return `${action}. ${agentName} can't read it.`;
 }
 
-/** The `form` message for a stored form. */
+/** The `form` message for a stored form, with a destination line for every field. */
 export function formMessage(form: StoredForm, context: PresentContext): FormMessage {
+  const secretNames = new Set(secretFieldNames(form.definition));
   const destinations: Record<string, string> = {};
-  for (const name of secretFieldNames(form.definition)) {
-    destinations[name] = secretDestination(
-      name,
-      context.agentName,
-      context.existingSecrets.has(name),
-    );
+  for (const name of Object.keys(form.definition.schema.properties)) {
+    destinations[name] = secretNames.has(name)
+      ? secretDestination(name, context.agentName, context.existingSecrets.has(name))
+      : plainDestination(context.agentName);
   }
   const askedBy: FormAskedBy = {
     agent_name: context.agentName,

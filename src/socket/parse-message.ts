@@ -70,6 +70,7 @@ const MESSAGE_FIELDS: Record<ClientMessage["type"], Record<string, FieldRule>> =
     helper: { kind: "string", isRequired: true },
     form: { kind: "string", isRequired: false },
     params: { kind: "object", isRequired: false },
+    request_id: { kind: "string", isRequired: false },
   },
   form_submit: {
     conversation_id: { kind: "string", isRequired: true },

@@ -165,7 +165,7 @@ On failure: one [`error`](./server-messages.md#error). Failure modes include emp
 
 ## `client_hello`
 
-Tell the daemon what this client can show. Send it once, straight after `welcome`, when `welcome.agent.capabilities` includes `forms`. There's no reply.
+Tell the daemon what this client can show. Send it once, straight after `welcome`, when `welcome.agent.capabilities` includes `forms`, and on every reconnect. The daemon answers with [`client_hello_ack`](./server-messages.md#client_hello_ack).
 
 ### Schema
 
@@ -178,7 +178,13 @@ Tell the daemon what this client can show. Send it once, straight after `welcome
 
 - `"forms"`: this client draws [`form`](./server-messages.md#form) messages and answers them with [`form_submit`](#form_submit). Only a connection that sent it gets forms: the agent is offered `form_open` only in its turns, and only it can send `form_request`.
 
-Names the daemon doesn't know are ignored. A daemon before forms answers `error: "Unknown message type"`; treat that as "no client capabilities". Sending it again replaces the list.
+Names the daemon doesn't know are ignored, and left out of the ack. A daemon before forms answers `error: "Unknown message type"`; treat that as "no client capabilities". Sending it again replaces the list.
+
+The daemon handles a connection's messages concurrently, so a message sent straight after `client_hello` may be handled before the hello is applied. Wait for the `client_hello_ack` before sending anything that depends on it: a `chat` whose turn should be able to open a form, or a `form_request`.
+
+### Reply
+
+One [`client_hello_ack`](./server-messages.md#client_hello_ack): the capabilities accepted, and with `forms`, a summary of every form waiting in the contact's conversations.
 
 ### Example
 
@@ -307,6 +313,7 @@ Open one of a helper's setup forms for the person, with no model involved: what 
   helper: string; // the helper's slug
   form?: string; // which of its forms; omit when it has only one
   params?: Record<string, string>; // the form's params, e.g. { site: "larkspur" }
+  request_id?: string; // chosen by the client, up to 128 characters; echoed on the reply
 }
 ```
 
@@ -317,13 +324,14 @@ Open one of a helper's setup forms for the person, with no model involved: what 
   "type": "form_request",
   "conversation_id": "4f1c2a9e-…",
   "helper": "wordpress-content",
-  "params": { "site": "larkspur" }
+  "params": { "site": "larkspur" },
+  "request_id": "setup-7"
 }
 ```
 
 ### Reply
 
-One [`form`](./server-messages.md#form), to show at once. On refusal, one [`error`](./server-messages.md#error) whose `message` can be shown as it is: an unknown helper or form, a helper with several forms and none named (the message lists them), a missing or invalid param, a form that isn't valid, a form already waiting in the conversation, secret fields with no secret store, or `"This client hasn't said it can show forms (client_hello)."`. With forms off: `"This agent doesn't take forms."`
+One [`form`](./server-messages.md#form), to show at once, carrying the same `request_id`. (The form also goes to the contact's other forms connections, without it.) On refusal, one [`error`](./server-messages.md#error), with the same `request_id`, whose `message` can be shown as it is: an unknown helper or form, a helper with several forms and none named (the message lists them), a missing or invalid param, a form that isn't valid, a form already waiting in the conversation, secret fields with no secret store, or `"This client hasn't said it can show forms (client_hello)."`. With forms off: `"This agent doesn't take forms."`
 
 ---
 
@@ -362,8 +370,8 @@ The person's answer to a [`form`](./server-messages.md#form): OK with the values
 
 One [`form_status`](./server-messages.md#form_status):
 
-- `submitted` or `cancelled`: done; close the form. A new turn then starts in the conversation, so a [`response`](./server-messages.md#response) follows, as if the person had said `Submitted the form "…".` (or `Cancelled …`).
-- `invalid`: `errors` says what's wrong with each field. The form stays open; show the messages by the fields and let the person try again.
+- `submitted` or `cancelled`: done; close the form. When `turn` is `true`, a new turn has started in the conversation, so a [`response`](./server-messages.md#response) follows, as if the person had said `Submitted the form "…".` (or `Cancelled …`). Cancelling a form the person opened with `/setup` starts no turn (`turn: false`): the agent didn't ask, so there's nothing to tell it.
+- `invalid`: `errors` says what's wrong with each field. The form stays open; show the messages by the fields and let the person try again. This includes a secret that couldn't be saved; a form's secrets are saved all or none.
 - `already_answered`: another client answered first. Close the form.
 - `expired`: too late. Close the form.
 

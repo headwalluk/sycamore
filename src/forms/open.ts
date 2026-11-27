@@ -14,7 +14,7 @@ import {
   type FormDefinition,
 } from "./definition.js";
 import { loadHelperForm } from "./helper-forms.js";
-import { createForm, pendingForms, type StoredForm } from "./store.js";
+import { createForm, pendingForms, type FormOpenedBy, type StoredForm } from "./store.js";
 
 /** A helper slug as a folder name: no path separators, nothing hidden. */
 const HELPER_SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -35,6 +35,7 @@ export type FormSpec =
 export interface OpenFormRequest {
   conversationId: string;
   contactId: string | null;
+  openedBy: FormOpenedBy;
   spec: FormSpec;
 }
 
@@ -109,6 +110,7 @@ export async function openForm(
       conversationId: request.conversationId,
       contactId: request.contactId,
       source: spec.kind === "inline" ? "agent" : "helper",
+      openedBy: request.openedBy,
       ...(spec.kind === "helper" && { helperSlug: spec.helper }),
       ...(spec.kind === "helper" && spec.form !== undefined && { formName: spec.form }),
       definition: resolved.definition,

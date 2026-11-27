@@ -1,7 +1,7 @@
 ---
 title: Input forms
 summary: How the agent asks for details in a form instead of the chat, so a secret never enters the conversation. Covers `[forms]`, the agent's `form_open` tool, a person's `/setup` for a helper's setup form, what a form can contain (fields, layout, tabs and wizards), what happens to the answers, helper forms with params (`{site}_wp_user`), expiry, and the safety rules.
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # Input forms
@@ -25,21 +25,21 @@ Forms are on by default, but only a chat client that says it can show them gets 
 - **The agent** calls `form_open`, either with a helper's form (`helper`, plus `form` and `params` when the helper lists them) or with a form of its own (`definition`). The form appears after the agent's reply.
 - **The person** types `/setup <helper> [<form>] [name=value …]`, for example `/setup wordpress-content site=larkspur`. The client asks the daemon for the helper's form and shows it at once; the model isn't involved in opening it. `sycamore components install` prints the `/setup` line for each form a newly installed helper ships, and `sycamore helpers validate` does too.
 
-Either way, one form waits at a time per conversation.
+Either way, one form waits at a time per conversation. The form goes to every chat client the person has open that can show forms, so it appears in the TUI and the web UI alike, and a client that connects later is told which forms are waiting.
 
 ## What the person sees
 
-The client draws the form from its definition; the agent never sends markup. Above the fields the client shows who is asking (the agent's name, the conversation, and the helper, for a helper's form). Under each secret field it shows a line the **daemon** writes, not the agent: "Saved as the secret `larkspur_wp_app_password`. Wren can't read it.", or "Replaces the existing secret …" when one by that name exists. That line is what tells the person a form is genuine about where the value goes.
+The client draws the form from its definition; the agent never sends markup. Above the fields the client shows who is asking (the agent's name, the conversation, and the helper, for a helper's form). Under each field it shows a line the **daemon** writes, not the agent. Under a secret field: "Saved as the secret `larkspur_wp_app_password`. Wren can't read it.", or "Replaces the existing secret …" when one by that name exists. Under any other field: "Wren will see this answer." Those lines are what tell the person which answers the agent reads and where a secret goes, so a form asking for a password in a plain field gives itself away.
 
 ## What happens to the answers
 
 When the person presses OK, the daemon checks every value against the form (required fields, types, ranges, formats). A problem goes back to the client field by field and the form stays open. Then:
 
-1. Each secret field is saved in the secret store, named after the field and labelled with its title. Tool-result [redaction](./configuration-reference.md#secrets-in-tool-results) learns the value at once.
+1. Each secret field is saved in the secret store, named after the field and labelled with its title. Tool-result [redaction](./configuration-reference.md#secrets-in-tool-results) learns the value at once. A form's secrets are saved all or none: if one can't be saved, any already written from the same answer are put back as they were, the form stays open, and it says which field failed. So a credential pair is never left half new, half old.
 2. The plain answers and the names of the secrets stored are recorded. No secret's value is stored anywhere but the secret store.
 3. A new turn starts in the conversation, as if the person had said `Submitted the form "WordPress access for larkspur".` The agent also gets a note, which the chat history doesn't show: the plain answers, and each secret stored with the environment variable it fills, so the agent knows exactly what to pass to `shell_exec`'s `secrets` map.
 
-Cancel starts a turn too (`Cancelled the form …`), and nothing is stored. A form nobody answers expires after `expiry_minutes`: the client showing it is told, and the agent hears about it on the next message in that conversation. The first answer wins: if the form is open in two clients, the second gets "already answered".
+Cancel stores nothing. For a form the agent opened, it starts a turn too (`Cancelled the form …`), since the agent asked and needs the answer. For a form the person opened with `/setup` it doesn't: the agent didn't ask, so there's nothing to tell it. A form nobody answers expires after `expiry_minutes`: the clients are told, and, for a form the agent opened, the agent hears about it on the next message in that conversation. The first answer wins: when a form is answered, cancelled or expires, every other client showing it closes it.
 
 ## What a form can contain
 

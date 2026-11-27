@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { FILE_PERMISSIONS } from "../../constants.js";
 import { resolveDirectories } from "../../directories.js";
+import { nonPortablePatternFields } from "../../forms/definition.js";
 import { checkHelperForms, setupCommand } from "../../forms/helper-forms.js";
 import { scanHelpers, tryResolveHelper, type ScanResult } from "../../helpers/index.js";
 import { table, truncate } from "../format.js";
@@ -319,11 +320,28 @@ async function checkForms(
 ): Promise<ValidationCheck[]> {
   const forms = await checkHelperForms(dirPath, secrets);
   const validCount = forms.filter((form) => form.ok).length;
-  return forms.map((form): ValidationCheck => {
-    const params = form.ok ? Object.keys(form.definition.params ?? {}) : [];
-    const setup = setupCommand(slug, { name: form.name, params }, validCount === 1);
-    return form.ok
-      ? { status: "pass", message: `form "${form.name}" is valid; open it with: ${setup}` }
-      : { status: "fail", message: `form "${form.name}" isn't valid: ${form.problems.join("; ")}` };
-  });
+  const checks: ValidationCheck[] = [];
+  for (const form of forms) {
+    if (form.ok) {
+      const params = Object.keys(form.definition.params ?? {});
+      const setup = setupCommand(slug, { name: form.name, params }, validCount === 1);
+      checks.push({
+        status: "pass",
+        message: `form "${form.name}" is valid; open it with: ${setup}`,
+      });
+      const nonPortable = nonPortablePatternFields(form.definition);
+      if (nonPortable.length > 0) {
+        checks.push({
+          status: "warn",
+          message: `form "${form.name}": the pattern on ${nonPortable.join(", ")} uses lookaround or a backreference, which some chat clients can't check as the person types (the daemon still checks it)`,
+        });
+      }
+    } else {
+      checks.push({
+        status: "fail",
+        message: `form "${form.name}" isn't valid: ${form.problems.join("; ")}`,
+      });
+    }
+  }
+  return checks;
 }

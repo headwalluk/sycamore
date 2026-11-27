@@ -17,6 +17,13 @@ export const FORM_STATUS = {
 } as const;
 export type FormStatus = (typeof FORM_STATUS)[keyof typeof FORM_STATUS];
 
+/** Who opened a form: the agent's `form_open`, or the person's `/setup`. */
+export const FORM_OPENED_BY = {
+  agent: "agent",
+  person: "person",
+} as const;
+export type FormOpenedBy = (typeof FORM_OPENED_BY)[keyof typeof FORM_OPENED_BY];
+
 const TABLE = "forms";
 const MS_PER_MINUTE = 60_000;
 
@@ -33,6 +40,7 @@ export interface StoredForm {
   conversationId: string;
   contactId: string | null;
   source: FormSource;
+  openedBy: FormOpenedBy;
   helperSlug: string | null;
   formName: string | null;
   definition: FormDefinition;
@@ -48,6 +56,7 @@ interface FormRow {
   conversation_id: string;
   contact_id: string | null;
   source: string;
+  opened_by: string;
   helper_slug: string | null;
   form_name: string | null;
   definition: string;
@@ -80,6 +89,7 @@ function fromRow(row: FormRow): StoredForm {
     conversationId: row.conversation_id,
     contactId: row.contact_id,
     source: row.source as FormSource,
+    openedBy: row.opened_by as FormOpenedBy,
     helperSlug: row.helper_slug,
     formName: row.form_name,
     definition: parseJson<FormDefinition>(row.definition, {} as FormDefinition),
@@ -95,6 +105,7 @@ export interface CreateFormInput {
   conversationId: string;
   contactId: string | null;
   source: FormSource;
+  openedBy: FormOpenedBy;
   helperSlug?: string;
   formName?: string;
   definition: FormDefinition;
@@ -110,6 +121,7 @@ export async function createForm(db: Knex, input: CreateFormInput): Promise<Stor
     conversation_id: input.conversationId,
     contact_id: input.contactId,
     source: input.source,
+    opened_by: input.openedBy,
     helper_slug: input.helperSlug ?? null,
     form_name: input.formName ?? null,
     definition: JSON.stringify(input.definition),
@@ -138,6 +150,19 @@ export async function pendingForms(
 ): Promise<StoredForm[]> {
   const rows = (await db(TABLE)
     .where({ conversation_id: conversationId, status: FORM_STATUS.pending })
+    .where("expires_at", ">", now.toISOString())
+    .orderBy("created_at", "asc")) as FormRow[];
+  return rows.map(fromRow);
+}
+
+/** The forms still waiting for an answer anywhere in a contact's conversations, oldest first. */
+export async function pendingFormsForContact(
+  db: Knex,
+  contactId: string,
+  now: Date = new Date(),
+): Promise<StoredForm[]> {
+  const rows = (await db(TABLE)
+    .where({ contact_id: contactId, status: FORM_STATUS.pending })
     .where("expires_at", ">", now.toISOString())
     .orderBy("created_at", "asc")) as FormRow[];
   return rows.map(fromRow);

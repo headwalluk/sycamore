@@ -118,6 +118,50 @@ Reply to every variant of [`capture`](./client-messages.md#capture). Reports the
 
 ---
 
+## `client_hello_ack`
+
+The reply to [`client_hello`](./client-messages.md#client_hello). The capabilities it lists apply to every message the client sends after it, so a client that waits for the ack before sending anything else knows, for example, that its next `chat` can open forms.
+
+### Schema
+
+```ts
+{
+  type: "client_hello_ack";
+  capabilities: string[]; // the ones this daemon accepted for this connection; [] when none
+  pending_forms?: Array<{
+    // present when "forms" was accepted: every form waiting in the contact's conversations
+    form_id: string;
+    conversation_id: string;
+    conversation_title: string | null;
+    title: string; // the form's title
+    expires_at: string; // UTC ISO, on the daemon's clock
+  }>;
+}
+```
+
+- `capabilities`: what the client asked for, less anything this daemon doesn't know or has turned off. With `[forms] enabled = false` it's `[]`.
+- `pending_forms`: forms that are open and waiting, oldest first, across all of the contact's conversations, so a client can show "Wren is waiting for a form in 'Blog setup'" and mark the conversation in its switcher. The full form comes with that conversation's [`history_page`](#history_page).
+
+### Example
+
+```json
+{
+  "type": "client_hello_ack",
+  "capabilities": ["forms"],
+  "pending_forms": [
+    {
+      "form_id": "8d2e4b1a-6c3f-4e2d-9a1b-0f7e6d5c4b3a",
+      "conversation_id": "4f1c2a9e-1b2d-4c3e-9f8a-7d6e5c4b3a21",
+      "conversation_title": "Blog setup",
+      "title": "WordPress access for larkspur",
+      "expires_at": "2026-11-27T10:30:00.000Z"
+    }
+  ]
+}
+```
+
+---
+
 ## `conversation_finalized`
 
 Reply to [`finalize`](./client-messages.md#finalize). Reports that a conversation has been closed, and what happened to its unconsolidated tail.
@@ -351,7 +395,7 @@ Anything went wrong. Carries one human-readable English message.
   type: "error";
   message: string;
   attachment_id?: string; // only when answering an `attachment_fetch`
-  request_id?: string; // only when answering a `form_submit`: its `form_id`
+  request_id?: string; // the request this answers: a `form_request`'s own `request_id`, or a `form_submit`'s `form_id`
 }
 ```
 
@@ -377,7 +421,7 @@ Emitted on:
 - Database failures in `new`, `history` and `conversations` (`"Failed to create conversation"`, `"Failed to fetch history"`, `"Failed to list conversations"`).
 - `chat` naming an image path the conversation's model can't accept, or a model whose provider isn't configured.
 - A refused `attachment_fetch`, with `attachment_id` set (see [client-messages.md#attachment_fetch](./client-messages.md#attachment_fetch)).
-- A refused `form_request` (see [client-messages.md#form_request](./client-messages.md#form_request)), and a `form_submit` naming an unknown form, with `request_id` set to its `form_id`. A web client must not treat an error with `request_id` as the end of a chat turn.
+- A refused `form_request` (see [client-messages.md#form_request](./client-messages.md#form_request)), with `request_id` set to the request's own `request_id` when it sent one; and a `form_submit` naming an unknown form, with `request_id` set to its `form_id`. A client must not treat an error with `request_id` as the end of a chat turn.
 - Any thrown exception during `chat` dispatch: the message is the raw exception text from the provider, tool, or DB layer.
 - A conversation with four messages already waiting behind a running turn (`"This conversation is busy with other messages. Try again in a moment."`).
 - Too many messages running at once, on the connection or across the daemon (`"Too many requests are still running on this connection. Wait for some replies, then try again."`, `"The agent is handling too many requests right now. Try again shortly."`). See [overview.md](./overview.md).
@@ -426,7 +470,7 @@ If there is nothing to consolidate (empty, or already drained), the daemon doesn
 
 ## `form`
 
-A form to show the person, as a dialog. Sent only to a connection that sent [`client_hello`](./client-messages.md#client_hello) with `forms`: after the [`response`](#response) of the turn whose agent opened it, or in reply to a [`form_request`](./client-messages.md#form_request). Forms still waiting also come in `history_page`'s `pending_forms`. See [forms.md](../forms.md) for the definition's full profile.
+A form to show the person, as a dialog. Sent to **every** connection of the conversation's contact that sent [`client_hello`](./client-messages.md#client_hello) with `forms`, so the TUI and the web UI behave the same with both open: when the agent opens one, after the [`response`](#response) of that turn; when a [`form_request`](./client-messages.md#form_request) opens one, at once. A form can therefore arrive for a conversation the client isn't showing: hold it per conversation and show it when the person goes there. Forms still waiting also come in `history_page`'s `pending_forms` and, as a summary, in [`client_hello_ack`](#client_hello_ack). See [forms.md](../forms.md) for the definition's full profile.
 
 ### Schema
 
@@ -452,7 +496,8 @@ A form to show the person, as a dialog. Sent only to a connection that sent [`cl
     conversation_title: string | null;
     helper?: string; // a helper's own form
   };
-  destinations: Record<string, string>; // secret fields only: field name → the daemon's line
+  destinations: Record<string, string>; // every field: field name → the daemon's line saying where the answer goes
+  request_id?: string; // on the requester's copy only: the `form_request`'s own `request_id`
 }
 
 type Field = {
@@ -478,7 +523,8 @@ type UiElement =
 
 How to draw it:
 
-- Show `asked_by` and the conversation in a fixed place the definition can't style, and each `destinations` line under its secret field. These are written by the daemon, never by the agent: they're how the person can trust where a secret goes.
+- Show `asked_by` and the conversation in a fixed place the definition can't style, and each `destinations` line under its field. These are written by the daemon, never by the agent: they're how the person can tell which answers the agent reads ("Wren will see this answer.") and where a secret goes ("Saved as the secret larkspur_wp_user. Wren can't read it."). `asked_by.agent_name` is the agent's `display_name`, or its `name` when there's none.
+- `expires_at` is on the daemon's clock, which may differ from the client's. A countdown is a hint; the daemon decides, and says so with `form_status`.
 - `format: "secret"`: a masked input with a way to reveal it. Never prefill, log or keep the value.
 - `enum` / `oneOf`: a choice list. `boolean`: a checkbox. `multi`: a text area. `date`: a date picker that produces `YYYY-MM-DD`.
 - `Categorization`: tabs, or with `variant: "stepper"`, one step at a time with Next and Back, checking each step's fields before Next.
@@ -489,7 +535,7 @@ How to draw it:
 
 ## `form_status`
 
-The outcome of a [`form_submit`](./client-messages.md#form_submit), or, unprompted, that a form this connection is showing has expired.
+The outcome of a [`form_submit`](./client-messages.md#form_submit), to the connection that sent it. When a form closes (submitted, cancelled or expired), every other forms connection of the contact gets the same news unprompted, so a form answered in one client closes in the others.
 
 ### Schema
 
@@ -500,10 +546,13 @@ The outcome of a [`form_submit`](./client-messages.md#form_submit), or, unprompt
   conversation_id: string;
   status: "submitted" | "cancelled" | "expired" | "already_answered" | "invalid";
   errors?: Record<string, string>; // with "invalid": field name → what's wrong
+  turn: boolean; // true when a chat turn has started on this connection and its `response` will follow
 }
 ```
 
-Close the form on anything but `invalid`. With `invalid` the form is still open: show each message by its field. After `submitted` or `cancelled`, a `response` follows for the turn the answer started.
+- Close the form on anything but `invalid`, and drop it wherever it's held. With `invalid` the form is still open: show each message by its field.
+- `turn`: whether to show the thinking state. It's `true` only on the answering connection, after `submitted`, or after `cancelled` of a form the agent opened. Cancelling a form the person opened with `/setup` starts no turn.
+- A form's secrets are saved all or none. If one can't be saved, the others from the same answer are put back as they were, and `invalid` names the field that failed (`couldn't be saved; see the daemon's log`) and the others (`not saved, because another secret in this form couldn't be`). In the rare case a secret can't be put back, its message says so.
 
 ---
 
@@ -540,7 +589,7 @@ Reply to [`history`](./client-messages.md#history). A page of a conversation's m
 - `sequence`, `turn_id`, `created_at`: from the source turn, so both records from one turn share them. `created_at` is when the turn started.
 - `model` / `provider`: present on `assistant` records (what produced the reply); absent on `user` records.
 - `attachments`: on `assistant` records whose turn attached files, the same as the live [`response`](#response) carried, with `expired` brought up to date. Absent otherwise, and absent everywhere when the `attachments` capability isn't listed.
-- `pending_forms`: each one a [`form`](#form) message as it was sent. Show them when switching to the conversation or reconnecting. Absent for a client that didn't say it can show forms.
+- `pending_forms`: each one a [`form`](#form) message as it was sent. Show them when switching to the conversation or reconnecting. It comes on every page, older pages included, so dedupe by `form_id`. Absent for a client that didn't say it can show forms.
 - `has_more` / `oldest_sequence`: paginate backwards by sending `oldest_sequence` as the next `history` request's `before_sequence`. `oldest_sequence` is null only for an empty page.
 - `locale` / `locale_source`: the conversation's effective locale, as in [`info_response`](#info_response). A client switching conversations fetches the new one's history, so this is where it learns the new locale. Every page carries it. Sent when `welcome.agent.capabilities` includes `locale`.
 
@@ -1019,6 +1068,10 @@ A client receives **exactly one `welcome`** per connection. If you don't see one
       // only with the `attachments` capability
       max_bytes: number; // the largest file the agent can attach
     };
+    forms?: {
+      // only with the `forms` capability
+      expiry_minutes: number; // how long a form waits for an answer
+    };
   };
 }
 ```
@@ -1037,9 +1090,10 @@ How the agent presents itself. It's the same for every principal, and it's prese
 - `display_name`, `tagline`, `accent_color`: each left out entirely when the operator hasn't set it, never sent as `null` or `""`. `display_name` is at most 64 characters and `tagline` at most 120, both plain text on a single line. `accent_color` is always exactly `#` plus six hex digits, so it can go straight into a style.
 - `avatar`: describes the image without carrying it. Fetch the bytes with [`avatar`](./client-messages.md#avatar). A client that caches the image can compare `sha256` with its cached copy and skip the fetch. Left out when no avatar is configured.
 - `sycamore_version`: the daemon's release version, for display and diagnostics. Don't gate features on it.
-- `capabilities`: optional features this daemon supports, by name. Currently `conversations`, `history`, `park`, `finalize`, `progress`, `locale`, `avatar` (listed only when an avatar is configured), `upload` (listed only when uploads are on) and `attachments` (listed only when attachments are on). Ignore names you don't recognise.
+- `capabilities`: optional features this daemon supports, by name. Currently `conversations`, `history`, `park`, `finalize`, `progress`, `locale`, `avatar` (listed only when an avatar is configured), `upload` (listed only when uploads are on), `attachments` (listed only when attachments are on) and `forms` (listed only when forms are on). Ignore names you don't recognise.
 - `uploads`: the upload limits, present exactly when `capabilities` includes `upload`. Use them for the file picker's accepted types and a size check before sending. Show the upload control only when this is present.
 - `attachments`: present exactly when `capabilities` includes `attachments`. `max_bytes` is the largest file the agent can attach, so the longest `attachment_data` is that in base64 plus the JSON around it.
+- `forms`: present exactly when `capabilities` includes `forms`. A client that can show forms sends [`client_hello`](./client-messages.md#client_hello) when it sees the capability.
 
 A suggested fallback when there's no avatar, or before it has been fetched: the first letter of `display_name` (or `name`) in a circle of `accent_color`, or a neutral colour.
 

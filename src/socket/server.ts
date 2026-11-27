@@ -624,6 +624,7 @@ export class ChatSocketServer {
 
     socket.on("close", () => {
       this.clearStallTimer(socket);
+      this.forms?.forget(socket);
     });
 
     socket.on("error", (err) => {
@@ -965,12 +966,20 @@ export class ChatSocketServer {
         break;
 
       case "client_hello":
-        this.forms?.hello(socket, msg);
+        if (this.forms === undefined) {
+          this.send(socket, { type: "client_hello_ack", capabilities: [] });
+        } else {
+          await this.forms.hello(socket, principalId, msg);
+        }
         break;
 
       case "form_request":
         if (this.forms === undefined) {
-          this.send(socket, { type: "error", message: FORMS_OFF_MESSAGE });
+          this.send(socket, {
+            type: "error",
+            message: FORMS_OFF_MESSAGE,
+            ...(msg.request_id !== undefined && { request_id: msg.request_id }),
+          });
         } else {
           await this.forms.handleRequest(socket, principalId, msg);
         }

@@ -107,37 +107,38 @@ Any other `type` value receives `{type: "error", message: "Unknown message type"
 
 ### Server → Client
 
-| `type`                   | Purpose                                                                 | Doc                                                                                      |
-| ------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `welcome`                | First message after auth: principal, active conversation, agent profile | [server-messages.md#welcome](./server-messages.md#welcome)                               |
-| `response`               | Result of a `chat` message (after the tool loop completes)              | [server-messages.md#response](./server-messages.md#response)                             |
-| `progress`               | A step in a running `chat` turn, when the `chat` asked for progress     | [server-messages.md#progress](./server-messages.md#progress)                             |
-| `error`                  | Anything went wrong: bad JSON, unknown type, dispatch failure           | [server-messages.md#error](./server-messages.md#error)                                   |
-| `pong`                   | Reply to `ping`                                                         | [server-messages.md#pong](./server-messages.md#pong)                                     |
-| `new_conversation`       | Acknowledges `new`; carries the new `conversation_id`                   | [server-messages.md#new_conversation](./server-messages.md#new_conversation)             |
-| `conversation_parked`    | Reply to `park`; reports how many turns were folded into memory         | [server-messages.md#conversation_parked](./server-messages.md#conversation_parked)       |
-| `conversation_finalized` | Reply to `finalize`; reports turns folded or discarded                  | [server-messages.md#conversation_finalized](./server-messages.md#conversation_finalized) |
-| `finalizing`             | "Folding a conversation into memory, give me a few seconds"             | [server-messages.md#finalizing](./server-messages.md#finalizing)                         |
-| `capture_status`         | Reply to every `capture` action (on/off/flush/status)                   | [server-messages.md#capture_status](./server-messages.md#capture_status)                 |
-| `models_list`            | Reply to `models`                                                       | [server-messages.md#models_list](./server-messages.md#models_list)                       |
-| `model_set`              | Reply to `set_model`                                                    | [server-messages.md#model_set](./server-messages.md#model_set)                           |
-| `model_show`             | Reply to `show_model`                                                   | [server-messages.md#model_show](./server-messages.md#model_show)                         |
-| `info_response`          | Reply to `info`                                                         | [server-messages.md#info_response](./server-messages.md#info_response)                   |
-| `dream_result`           | Reply to `dream`                                                        | [server-messages.md#dream_result](./server-messages.md#dream_result)                     |
-| `conversation_renamed`   | Title changed: either reply to `rename` or unsolicited (auto-titler)    | [server-messages.md#conversation_renamed](./server-messages.md#conversation_renamed)     |
-| `history_page`           | Reply to `history`                                                      | [server-messages.md#history_page](./server-messages.md#history_page)                     |
-| `conversations_list`     | Reply to `conversations`                                                | [server-messages.md#conversations_list](./server-messages.md#conversations_list)         |
-| `avatar_image`           | Reply to `avatar`; the image as base64, or `null`                       | [server-messages.md#avatar_image](./server-messages.md#avatar_image)                     |
-| `upload_saved`           | Reply to `upload`; the file was scanned and saved                       | [server-messages.md#upload_saved](./server-messages.md#upload_saved)                     |
-| `attachment_data`        | Reply to `attachment_fetch`; the file as base64                         | [server-messages.md#attachment_data](./server-messages.md#attachment_data)               |
-| `form`                   | A form to show the person                                               | [server-messages.md#form](./server-messages.md#form)                                     |
-| `form_status`            | Outcome of `form_submit`, or a shown form expired                       | [server-messages.md#form_status](./server-messages.md#form_status)                       |
+| `type`                   | Purpose                                                                  | Doc                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `welcome`                | First message after auth: principal, active conversation, agent profile  | [server-messages.md#welcome](./server-messages.md#welcome)                               |
+| `response`               | Result of a `chat` message (after the tool loop completes)               | [server-messages.md#response](./server-messages.md#response)                             |
+| `progress`               | A step in a running `chat` turn, when the `chat` asked for progress      | [server-messages.md#progress](./server-messages.md#progress)                             |
+| `error`                  | Anything went wrong: bad JSON, unknown type, dispatch failure            | [server-messages.md#error](./server-messages.md#error)                                   |
+| `pong`                   | Reply to `ping`                                                          | [server-messages.md#pong](./server-messages.md#pong)                                     |
+| `new_conversation`       | Acknowledges `new`; carries the new `conversation_id`                    | [server-messages.md#new_conversation](./server-messages.md#new_conversation)             |
+| `conversation_parked`    | Reply to `park`; reports how many turns were folded into memory          | [server-messages.md#conversation_parked](./server-messages.md#conversation_parked)       |
+| `conversation_finalized` | Reply to `finalize`; reports turns folded or discarded                   | [server-messages.md#conversation_finalized](./server-messages.md#conversation_finalized) |
+| `finalizing`             | "Folding a conversation into memory, give me a few seconds"              | [server-messages.md#finalizing](./server-messages.md#finalizing)                         |
+| `capture_status`         | Reply to every `capture` action (on/off/flush/status)                    | [server-messages.md#capture_status](./server-messages.md#capture_status)                 |
+| `models_list`            | Reply to `models`                                                        | [server-messages.md#models_list](./server-messages.md#models_list)                       |
+| `model_set`              | Reply to `set_model`                                                     | [server-messages.md#model_set](./server-messages.md#model_set)                           |
+| `model_show`             | Reply to `show_model`                                                    | [server-messages.md#model_show](./server-messages.md#model_show)                         |
+| `info_response`          | Reply to `info`                                                          | [server-messages.md#info_response](./server-messages.md#info_response)                   |
+| `dream_result`           | Reply to `dream`                                                         | [server-messages.md#dream_result](./server-messages.md#dream_result)                     |
+| `conversation_renamed`   | Title changed: either reply to `rename` or unsolicited (auto-titler)     | [server-messages.md#conversation_renamed](./server-messages.md#conversation_renamed)     |
+| `history_page`           | Reply to `history`                                                       | [server-messages.md#history_page](./server-messages.md#history_page)                     |
+| `conversations_list`     | Reply to `conversations`                                                 | [server-messages.md#conversations_list](./server-messages.md#conversations_list)         |
+| `avatar_image`           | Reply to `avatar`; the image as base64, or `null`                        | [server-messages.md#avatar_image](./server-messages.md#avatar_image)                     |
+| `upload_saved`           | Reply to `upload`; the file was scanned and saved                        | [server-messages.md#upload_saved](./server-messages.md#upload_saved)                     |
+| `attachment_data`        | Reply to `attachment_fetch`; the file as base64                          | [server-messages.md#attachment_data](./server-messages.md#attachment_data)               |
+| `client_hello_ack`       | Reply to `client_hello`; capabilities accepted, forms waiting            | [server-messages.md#client_hello_ack](./server-messages.md#client_hello_ack)             |
+| `form`                   | A form to show the person                                                | [server-messages.md#form](./server-messages.md#form)                                     |
+| `form_status`            | Outcome of `form_submit`, or a form closed (answered elsewhere, expired) | [server-messages.md#form_status](./server-messages.md#form_status)                       |
 
 ## Concurrency and ordering
 
 The daemon dispatches each incoming client message **without waiting for the previous one to finish.** Concretely: if the client sends `chat`, then `ping`, the daemon will start the `chat` handler (which may take 30+ seconds for a multi-tool round-trip) and immediately also start the `ping` handler. The `pong` will arrive long before the `response`.
 
-There is **no per-request correlation ID** in the protocol. Replies are correlated to requests by `type` alone. The exceptions are `attachment_fetch`, whose `attachment_data` and `error` both carry the `attachment_id`, so a client can have several fetches in flight, and forms: every form message carries its `form_id`, and an `error` answering a `form_submit` carries it as `request_id`. For singleton requests (`info`, `models`, `dream`, …) this is fine. The client can keep one in-flight at a time. For `chat`, the `response` carries `conversation_id` and `turn_id` so a client maintaining multiple conversations can route the response to the right UI surface.
+There is **no per-request correlation ID** in the protocol. Replies are correlated to requests by `type` alone. The exceptions are `attachment_fetch`, whose `attachment_data` and `error` both carry the `attachment_id`, so a client can have several fetches in flight, and forms: every form message carries its `form_id`; a `form_request` may carry a client-chosen `request_id`, echoed on the `form` or `error` that answers it; and an `error` answering a `form_submit` carries the `form_id` as `request_id`. A client shouldn't treat an `error` with `request_id` as the end of a chat turn. For singleton requests (`info`, `models`, `dream`, …) this is fine. The client can keep one in-flight at a time. For `chat`, the `response` carries `conversation_id` and `turn_id` so a client maintaining multiple conversations can route the response to the right UI surface.
 
 **Recommended client model:** serialise requests within a single connection. Send the next request only after the previous reply has arrived (or its timeout has elapsed). If a client genuinely needs interleaving (e.g. _"poll `/info` while a long `chat` completes"_), buffer everything that isn't the expected reply and dispatch each by `type`. The daemon will not reorder its own writes; messages emitted earlier are written to the socket first.
 
@@ -178,18 +179,18 @@ Two signals in `welcome` tell a client what the daemon can do.
 - **`protocol_version`** is a monotonic integer. `1` was the original, `2` added `history` / `conversations`, and `3` added `welcome.agent` and the `avatar` / `avatar_image` pair. From protocol 3 it is bumped only for changes existing clients must adapt to.
 - **`welcome.agent.capabilities`** (protocol 3 onwards) lists optional features by name. A new optional feature adds a name here instead of bumping the version. Names are lowercase `snake_case`.
 
-| Capability      | Feature                                                                                                                           | Since             |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `conversations` | `conversations` → `conversations_list`                                                                                            | protocol 2        |
-| `history`       | `history` → `history_page`                                                                                                        | protocol 2        |
-| `park`          | `park` → `conversation_parked`                                                                                                    | v0.49.0 (no bump) |
-| `finalize`      | `finalize` → `conversation_finalized`                                                                                             | v0.58.0 (no bump) |
-| `progress`      | `progress: true` on `chat`, and `progress` replies                                                                                | v0.50.0 (no bump) |
-| `avatar`        | `avatar` → `avatar_image`; only when one is set                                                                                   | protocol 3        |
-| `locale`        | `locale` on `welcome`, `history_page`, `new_conversation`                                                                         | v0.62.0 (no bump) |
-| `upload`        | `upload` → `upload_saved`; only when uploads are on                                                                               | v0.64.0 (no bump) |
-| `attachments`   | `attachments` on `response` and `history_page`, and `attachment_fetch` → `attachment_data`; only when attachments are on          | v0.69.0 (no bump) |
-| `forms`         | `client_hello`, `form` / `form_submit` / `form_status`, `form_request`, `pending_forms` on `history_page`; only when forms are on | v1.1.0 (no bump)  |
+| Capability      | Feature                                                                                                                                                | Since             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `conversations` | `conversations` → `conversations_list`                                                                                                                 | protocol 2        |
+| `history`       | `history` → `history_page`                                                                                                                             | protocol 2        |
+| `park`          | `park` → `conversation_parked`                                                                                                                         | v0.49.0 (no bump) |
+| `finalize`      | `finalize` → `conversation_finalized`                                                                                                                  | v0.58.0 (no bump) |
+| `progress`      | `progress: true` on `chat`, and `progress` replies                                                                                                     | v0.50.0 (no bump) |
+| `avatar`        | `avatar` → `avatar_image`; only when one is set                                                                                                        | protocol 3        |
+| `locale`        | `locale` on `welcome`, `history_page`, `new_conversation`                                                                                              | v0.62.0 (no bump) |
+| `upload`        | `upload` → `upload_saved`; only when uploads are on                                                                                                    | v0.64.0 (no bump) |
+| `attachments`   | `attachments` on `response` and `history_page`, and `attachment_fetch` → `attachment_data`; only when attachments are on                               | v0.69.0 (no bump) |
+| `forms`         | `client_hello` / `client_hello_ack`, `form` / `form_submit` / `form_status`, `form_request`, `pending_forms` on `history_page`; only when forms are on | v1.1.0 (no bump)  |
 
 The features that predate protocol 3 are listed too, so a protocol-3 client can rely on `capabilities` alone. Against an older daemon with no `agent` object, fall back to `protocol_version`: `2` means `conversations` and `history` are available, and nothing else can be assumed.
 

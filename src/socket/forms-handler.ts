@@ -1,8 +1,8 @@
 /**
  * The chat socket's side of input forms: what each connection said it can show (`client_hello`),
- * sending forms after the turn that opened them, `/setup` requests, submissions, and the expiry
- * sweep. The submission writes secrets itself, through the store wrapper that keeps the
- * tool-result redactor in step, and never puts a secret's value in the database or a turn.
+ * sending forms to every forms connection of the contact, `/setup` requests, submissions, and the
+ * expiry sweep. The submission writes secrets itself, all or none, through the store wrapper that
+ * keeps the tool-result redactor in step, and never puts a secret's value in the database or a turn.
  */
 
 import type { Socket } from "node:net";
@@ -12,30 +12,43 @@ import { checkValues, secretFieldNames } from "../forms/definition.js";
 import { openForm, type OpenFormDeps } from "../forms/open.js";
 import { expiredNote, formMessage, resultNote, resultTranscriptLine } from "../forms/present.js";
 import {
+  FORM_OPENED_BY,
   FORM_STATUS,
   answerForm,
   expireDueForms,
   getForm,
   pendingForms,
+  pendingFormsForContact,
   reopenForm,
   takeUntoldExpiredForms,
   type FormResult,
   type StoredForm,
 } from "../forms/store.js";
-import type { SecretsBackend } from "../secrets/backend.js";
+import type { SecretEntry, SecretsBackend } from "../secrets/backend.js";
 import {
   FORM_REPLY_STATUS,
+  type ClientHelloAckMessage,
   type ClientHelloMessage,
   type FormMessage,
   type FormRequestMessage,
   type FormStatusMessage,
   type FormSubmitMessage,
+  type PendingFormSummary,
   type ServerMessage,
 } from "./types.js";
 
 /** The client capability that lets a connection's turns open forms. */
 export const CLIENT_CAPABILITY_FORMS = "forms";
+/** The client capabilities this daemon understands; others are left out of the ack. */
+const KNOWN_CLIENT_CAPABILITIES: ReadonlySet<string> = new Set([CLIENT_CAPABILITY_FORMS]);
 const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
+/** A `form_request`'s `request_id` is echoed back, so it's kept short. */
+const REQUEST_ID_MAX_CHARS = 128;
+
+const SAVE_FAILED_MESSAGE = "couldn't be saved; see the daemon's log";
+const NOT_SAVED_MESSAGE = "not saved, because another secret in this form couldn't be";
+const ROLLBACK_FAILED_MESSAGE =
+  "was saved, but couldn't be put back as it was; check it with sycamore secret list";
 
 /** `[forms]` as the socket needs it. */
 export interface SocketForms {
@@ -64,11 +77,15 @@ export interface FormsHandlerDeps {
   ) => Promise<void>;
 }
 
+/** What a connection said in its `client_hello`, and whose it is. */
+interface FormsConnection {
+  capabilities: ReadonlySet<string>;
+  contactId: string | null;
+}
+
 export class SocketFormsHandler {
   private readonly deps: FormsHandlerDeps;
-  private readonly capabilities = new WeakMap<Socket, Set<string>>();
-  /** Which socket each shown form went to, so an expiry can be reported there. */
-  private readonly shownOn = new Map<string, Socket>();
+  private readonly connections = new Map<Socket, FormsConnection>();
   private sweepTimer: NodeJS.Timeout | undefined;
 
   constructor(deps: FormsHandlerDeps) {
@@ -100,15 +117,57 @@ export class SocketFormsHandler {
     this.sweepTimer = undefined;
   }
 
-  /** Record what a connection can show. */
-  hello(socket: Socket, message: ClientHelloMessage): void {
-    this.capabilities.set(socket, new Set(message.capabilities));
-    log.debug("chat socket: client capabilities", { capabilities: message.capabilities });
+  /** Record what a connection can show, and answer with `client_hello_ack`. */
+  async hello(socket: Socket, principalId: string, message: ClientHelloMessage): Promise<void> {
+    const accepted = message.capabilities.filter((name) => KNOWN_CLIENT_CAPABILITIES.has(name));
+    const contactId = await this.deps.contactIdFor(principalId);
+    this.connections.set(socket, { capabilities: new Set(accepted), contactId });
+    log.debug("chat socket: client capabilities", { asked: message.capabilities, accepted });
+    const ack: ClientHelloAckMessage = { type: "client_hello_ack", capabilities: accepted };
+    if (accepted.includes(CLIENT_CAPABILITY_FORMS)) {
+      ack.pending_forms = contactId === null ? [] : await this.pendingSummaries(contactId);
+    }
+    this.deps.send(socket, ack);
+  }
+
+  /** Forget a connection that closed. */
+  forget(socket: Socket): void {
+    this.connections.delete(socket);
   }
 
   /** Whether this connection said it can show forms. */
   canShowForms(socket: Socket): boolean {
-    return this.capabilities.get(socket)?.has(CLIENT_CAPABILITY_FORMS) ?? false;
+    return this.connections.get(socket)?.capabilities.has(CLIENT_CAPABILITY_FORMS) ?? false;
+  }
+
+  private async pendingSummaries(contactId: string): Promise<PendingFormSummary[]> {
+    const summaries: PendingFormSummary[] = [];
+    for (const form of await pendingFormsForContact(this.deps.db, contactId)) {
+      summaries.push({
+        form_id: form.id,
+        conversation_id: form.conversationId,
+        conversation_title: await this.deps.conversationTitle(form.conversationId),
+        title: form.definition.title,
+        expires_at: form.expiresAt,
+      });
+    }
+    return summaries;
+  }
+
+  /**
+   * The connections that hear about a form: every forms connection of its contact, plus `origin`
+   * when it can show forms (a form with no contact reaches only the connection that opened it).
+   */
+  private audience(form: StoredForm, origin?: Socket): Socket[] {
+    const sockets = new Set<Socket>();
+    if (origin !== undefined && this.canShowForms(origin)) sockets.add(origin);
+    if (form.contactId !== null) {
+      for (const [socket, connection] of this.connections) {
+        const isContacts = connection.contactId === form.contactId;
+        if (isContacts && connection.capabilities.has(CLIENT_CAPABILITY_FORMS)) sockets.add(socket);
+      }
+    }
+    return [...sockets];
   }
 
   private async present(form: StoredForm): Promise<FormMessage> {
@@ -121,16 +180,20 @@ export class SocketFormsHandler {
     });
   }
 
-  private async show(socket: Socket, form: StoredForm): Promise<void> {
-    this.shownOn.set(form.id, socket);
-    this.deps.send(socket, await this.present(form));
+  /** Send a form to its audience; `requester`'s copy carries its `request_id`. */
+  private async show(form: StoredForm, origin: Socket, requestId?: string): Promise<void> {
+    const message = await this.present(form);
+    for (const socket of this.audience(form, origin)) {
+      const isRequester = socket === origin && requestId !== undefined;
+      this.deps.send(socket, isRequester ? { ...message, request_id: requestId } : message);
+    }
   }
 
   /** After a turn's response: show any form the turn opened. */
   async deliverOpenedSince(socket: Socket, conversationId: string, since: string): Promise<void> {
     if (this.canShowForms(socket)) {
       for (const form of await pendingForms(this.deps.db, conversationId)) {
-        if (form.createdAt >= since) await this.show(socket, form);
+        if (form.createdAt >= since) await this.show(form, socket);
       }
     }
   }
@@ -141,17 +204,20 @@ export class SocketFormsHandler {
     if (this.canShowForms(socket)) {
       messages = [];
       for (const form of await pendingForms(this.deps.db, conversationId)) {
-        this.shownOn.set(form.id, socket);
         messages.push(await this.present(form));
       }
     }
     return messages;
   }
 
-  /** The note for a human turn about forms that expired since the last one, if any. */
+  /**
+   * The note for a human turn about forms the agent opened that expired since the last one, if
+   * any. A form the person opened with `/setup` expires without the agent hearing of it.
+   */
   async expiredNoteFor(conversationId: string): Promise<string | undefined> {
     const expired = await takeUntoldExpiredForms(this.deps.db, conversationId);
-    return expired.length > 0 ? expiredNote(expired) : undefined;
+    const agentsForms = expired.filter((form) => form.openedBy === FORM_OPENED_BY.agent);
+    return agentsForms.length > 0 ? expiredNote(agentsForms) : undefined;
   }
 
   private refuse(socket: Socket, message: string, requestId?: string): void {
@@ -170,14 +236,22 @@ export class SocketFormsHandler {
   ): Promise<void> {
     const params = message.params ?? {};
     const isStringParams = Object.values(params).every((value) => typeof value === "string");
-    if (!this.canShowForms(socket)) {
-      this.refuse(socket, "This client hasn't said it can show forms (client_hello).");
+    const requestId = message.request_id;
+    const isRequestIdTooLong = requestId !== undefined && requestId.length > REQUEST_ID_MAX_CHARS;
+    if (isRequestIdTooLong) {
+      this.refuse(
+        socket,
+        `form_request: request_id is longer than ${REQUEST_ID_MAX_CHARS} characters.`,
+      );
+    } else if (!this.canShowForms(socket)) {
+      this.refuse(socket, "This client hasn't said it can show forms (client_hello).", requestId);
     } else if (!isStringParams) {
-      this.refuse(socket, "form_request: every param must be a string.");
+      this.refuse(socket, "form_request: every param must be a string.", requestId);
     } else {
       const opened = await openForm(this.openDeps, {
         conversationId: message.conversation_id,
         contactId: await this.deps.contactIdFor(principalId),
+        openedBy: FORM_OPENED_BY.person,
         spec: {
           kind: "helper",
           helper: message.helper,
@@ -191,9 +265,9 @@ export class SocketFormsHandler {
           helper: message.helper,
           conversationId: message.conversation_id,
         });
-        await this.show(socket, opened.form);
+        await this.show(opened.form, socket, requestId);
       } else {
-        this.refuse(socket, opened.problem);
+        this.refuse(socket, opened.problem, requestId);
       }
     }
   }
@@ -202,6 +276,7 @@ export class SocketFormsHandler {
     socket: Socket,
     form: { id: string; conversationId: string },
     status: FormStatusMessage["status"],
+    isTurn: boolean,
     errors?: Record<string, string>,
   ): void {
     this.deps.send(socket, {
@@ -210,7 +285,19 @@ export class SocketFormsHandler {
       conversation_id: form.conversationId,
       status,
       ...(errors !== undefined && { errors }),
+      turn: isTurn,
     });
+  }
+
+  /** Tell every other forms connection of the contact that a form closed. */
+  private announceClosed(
+    form: StoredForm,
+    status: FormStatusMessage["status"],
+    except?: Socket,
+  ): void {
+    for (const socket of this.audience(form)) {
+      if (socket !== except) this.status(socket, form, status, false);
+    }
   }
 
   /** The person's answer: check it, save secrets, record it, then start the result turn. */
@@ -231,6 +318,7 @@ export class SocketFormsHandler {
         socket,
         form,
         isExpired ? FORM_REPLY_STATUS.expired : FORM_REPLY_STATUS.alreadyAnswered,
+        false,
       );
     } else if (message.result === "cancelled") {
       await this.finish(socket, principalId, form, null);
@@ -249,7 +337,7 @@ export class SocketFormsHandler {
         }
         await this.finish(socket, principalId, form, result, checked.values);
       } else {
-        this.status(socket, form, FORM_REPLY_STATUS.invalid, checked.errors);
+        this.status(socket, form, FORM_REPLY_STATUS.invalid, false, checked.errors);
       }
     }
   }
@@ -269,31 +357,38 @@ export class SocketFormsHandler {
       isSaved = await this.saveSecrets(socket, form, result, allValues);
     }
     if (!isWinner) {
-      this.status(socket, form, FORM_REPLY_STATUS.alreadyAnswered);
+      this.status(socket, form, FORM_REPLY_STATUS.alreadyAnswered, false);
     } else if (isSaved) {
-      this.shownOn.delete(form.id);
-      this.status(
-        socket,
-        form,
-        isSubmitted ? FORM_REPLY_STATUS.submitted : FORM_REPLY_STATUS.cancelled,
-      );
+      // The agent asked, so it hears either answer. A form the person opened needs a turn only
+      // when something came back.
+      const isTurn = isSubmitted || form.openedBy === FORM_OPENED_BY.agent;
+      const replyStatus = isSubmitted ? FORM_REPLY_STATUS.submitted : FORM_REPLY_STATUS.cancelled;
+      this.status(socket, form, replyStatus, isTurn);
+      this.announceClosed(form, replyStatus, socket);
       log.info("forms: answered", {
         formId: form.id,
         conversationId: form.conversationId,
         status,
+        openedBy: form.openedBy,
         secretsStored: Object.keys(result?.secretsStored ?? {}),
+        isTurn,
       });
-      await this.deps.runResultTurn(
-        socket,
-        principalId,
-        form.conversationId,
-        resultTranscriptLine(form, isSubmitted),
-        resultNote(form, result),
-      );
+      if (isTurn) {
+        await this.deps.runResultTurn(
+          socket,
+          principalId,
+          form.conversationId,
+          resultTranscriptLine(form, isSubmitted),
+          resultNote(form, result),
+        );
+      }
     }
   }
 
-  /** Write each secret field; on a failure, reopen the form and say which field. */
+  /**
+   * Write every secret field, or none: on a failure, put back the ones already written as they
+   * were, reopen the form, and say which field failed.
+   */
   private async saveSecrets(
     socket: Socket,
     form: StoredForm,
@@ -301,39 +396,81 @@ export class SocketFormsHandler {
     allValues: Record<string, string | number | boolean>,
   ): Promise<boolean> {
     const backend = this.deps.forms.secretsBackend;
-    const errors: Record<string, string> = {};
-    for (const name of Object.keys(result.secretsStored)) {
-      const label = form.definition.schema.properties[name]?.title ?? "";
-      const isBlocked = Object.keys(errors).length > 0;
-      if (backend === null) {
-        errors[name] = "this agent has no secret store";
-      } else if (!isBlocked) {
+    const names = Object.keys(result.secretsStored);
+    let errors: Record<string, string> = {};
+    if (backend === null && names.length > 0) {
+      for (const name of names) errors[name] = "this agent has no secret store";
+    } else if (backend !== null) {
+      const previous = new Map<string, SecretEntry | null>();
+      let failedName: string | undefined;
+      for (const name of names) {
+        const label = form.definition.schema.properties[name]?.title ?? "";
         try {
+          previous.set(name, await backend.get(name));
           await backend.set(name, String(allValues[name]), label);
         } catch (error) {
           log.error("forms: saving a secret from a form failed", { formId: form.id, name, error });
-          errors[name] = "couldn't be saved; see the daemon's log";
+          failedName = name;
+          break;
         }
+      }
+      if (failedName !== undefined) {
+        errors = await this.rollBack(backend, form, names, failedName, previous);
       }
     }
     const isSaved = Object.keys(errors).length === 0;
     if (!isSaved) {
       await reopenForm(this.deps.db, form.id);
-      this.status(socket, form, FORM_REPLY_STATUS.invalid, errors);
+      this.status(socket, form, FORM_REPLY_STATUS.invalid, false, errors);
     }
     return isSaved;
   }
 
-  /** Expire overdue forms and tell any open connection that was showing one. */
+  /** Undo the secrets a failed save wrote, and return the errors to show for each field. */
+  private async rollBack(
+    backend: SecretsBackend,
+    form: StoredForm,
+    names: readonly string[],
+    failedName: string,
+    previous: ReadonlyMap<string, SecretEntry | null>,
+  ): Promise<Record<string, string>> {
+    const errors: Record<string, string> = {};
+    for (const name of names) {
+      const isWritten = name !== failedName && previous.has(name);
+      errors[name] = name === failedName ? SAVE_FAILED_MESSAGE : NOT_SAVED_MESSAGE;
+      if (isWritten) {
+        const before = previous.get(name) ?? null;
+        try {
+          if (before === null) {
+            await backend.delete(name);
+          } else {
+            await backend.set(name, before.value, before.label);
+          }
+        } catch (error) {
+          log.error("forms: putting back a secret after a failed save failed", {
+            formId: form.id,
+            name,
+            error,
+          });
+          errors[name] = ROLLBACK_FAILED_MESSAGE;
+        }
+      }
+    }
+    log.warn("forms: a form's secrets weren't saved; the ones written were put back", {
+      formId: form.id,
+      failedName,
+    });
+    return errors;
+  }
+
+  /** Expire overdue forms and tell every forms connection of each one's contact. */
   async sweep(): Promise<void> {
     for (const form of await expireDueForms(this.deps.db)) {
-      const socket = this.shownOn.get(form.id);
-      this.shownOn.delete(form.id);
       log.info("forms: expired unanswered", {
         formId: form.id,
         conversationId: form.conversationId,
       });
-      if (socket !== undefined) this.status(socket, form, FORM_REPLY_STATUS.expired);
+      this.announceClosed(form, FORM_REPLY_STATUS.expired);
     }
   }
 }

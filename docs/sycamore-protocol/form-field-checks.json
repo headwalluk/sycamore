@@ -1,0 +1,519 @@
+{
+  "description": "Shared test cases for the checks a form's values get. The daemon's own tests run every case; a chat client that checks values as the person types can run them against its checks too. Each case is one field named sample_value. `value` is left out when the person didn't fill the field in. `error` is the daemon's message for that field, or null when the value is accepted. Patterns appear only in helper forms.",
+  "field_name": "sample_value",
+  "cases": [
+    {
+      "name": "a required text field left out",
+      "field": {
+        "title": "Sample",
+        "type": "string"
+      },
+      "required": true,
+      "error": "is required"
+    },
+    {
+      "name": "a required text field sent empty",
+      "field": {
+        "title": "Sample",
+        "type": "string"
+      },
+      "required": true,
+      "value": "",
+      "error": "is required"
+    },
+    {
+      "name": "a required text field of spaces only (trimmed to empty)",
+      "field": {
+        "title": "Sample",
+        "type": "string"
+      },
+      "required": true,
+      "value": "   ",
+      "error": "is required"
+    },
+    {
+      "name": "an optional text field left out",
+      "field": {
+        "title": "Sample",
+        "type": "string"
+      },
+      "required": false,
+      "error": null
+    },
+    {
+      "name": "plain text",
+      "field": {
+        "title": "Sample",
+        "type": "string"
+      },
+      "required": false,
+      "value": "Larkspur",
+      "error": null
+    },
+    {
+      "name": "text with a trailing newline is trimmed first",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "maxLength": 8
+      },
+      "required": false,
+      "value": "Larkspur\n",
+      "error": null
+    },
+    {
+      "name": "text over maxLength",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "maxLength": 5
+      },
+      "required": false,
+      "value": "Larkspur",
+      "error": "must be at most 5 characters"
+    },
+    {
+      "name": "text over the default maxLength of 1024",
+      "field": {
+        "title": "Sample",
+        "type": "string"
+      },
+      "required": false,
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "error": "must be at most 1024 characters"
+    },
+    {
+      "name": "text under minLength",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "minLength": 3
+      },
+      "required": false,
+      "value": "ab",
+      "error": "must be at least 3 characters"
+    },
+    {
+      "name": "text sent as a number",
+      "field": {
+        "title": "Sample",
+        "type": "string"
+      },
+      "required": false,
+      "value": 42,
+      "error": "must be text"
+    },
+    {
+      "name": "an enum choice",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "enum": ["warm", "cool"]
+      },
+      "required": false,
+      "value": "warm",
+      "error": null
+    },
+    {
+      "name": "not one of the enum",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "enum": ["warm", "cool"]
+      },
+      "required": false,
+      "value": "hot",
+      "error": "must be one of the listed choices"
+    },
+    {
+      "name": "a oneOf const",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "oneOf": [
+          {
+            "const": "warm",
+            "title": "Warm"
+          }
+        ]
+      },
+      "required": false,
+      "value": "warm",
+      "error": null
+    },
+    {
+      "name": "a oneOf title instead of its const",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "oneOf": [
+          {
+            "const": "warm",
+            "title": "Warm"
+          }
+        ]
+      },
+      "required": false,
+      "value": "Warm",
+      "error": "must be one of the listed choices"
+    },
+    {
+      "name": "an https web address",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "uri"
+      },
+      "required": false,
+      "value": "https://larkspur.example",
+      "error": null
+    },
+    {
+      "name": "an http web address",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "uri"
+      },
+      "required": false,
+      "value": "http://larkspur.example/blog",
+      "error": null
+    },
+    {
+      "name": "a web address with another scheme",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "uri"
+      },
+      "required": false,
+      "value": "ftp://larkspur.example",
+      "error": "must be a web address starting http:// or https://"
+    },
+    {
+      "name": "a web address with no scheme",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "uri"
+      },
+      "required": false,
+      "value": "larkspur.example",
+      "error": "must be a web address starting http:// or https://"
+    },
+    {
+      "name": "an email address",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "email"
+      },
+      "required": false,
+      "value": "sam@larkspur.example",
+      "error": null
+    },
+    {
+      "name": "an email address with no dot in the domain",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "email"
+      },
+      "required": false,
+      "value": "sam@larkspur",
+      "error": "must be an email address"
+    },
+    {
+      "name": "an email address with a space",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "email"
+      },
+      "required": false,
+      "value": "sam carter@larkspur.example",
+      "error": "must be an email address"
+    },
+    {
+      "name": "a phone number",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "phone"
+      },
+      "required": false,
+      "value": "+44 (0)1632 960123",
+      "error": null
+    },
+    {
+      "name": "a phone number with too few digits",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "phone"
+      },
+      "required": false,
+      "value": "1234",
+      "error": "must be a phone number"
+    },
+    {
+      "name": "a phone number with letters",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "phone"
+      },
+      "required": false,
+      "value": "01632 CALL ME",
+      "error": "must be a phone number"
+    },
+    {
+      "name": "a date",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "date"
+      },
+      "required": false,
+      "value": "2026-11-27",
+      "error": null
+    },
+    {
+      "name": "a leap day",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "date"
+      },
+      "required": false,
+      "value": "2028-02-29",
+      "error": null
+    },
+    {
+      "name": "a date that doesn't exist",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "date"
+      },
+      "required": false,
+      "value": "2026-02-30",
+      "error": "must be a date, YYYY-MM-DD"
+    },
+    {
+      "name": "a date in another format",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "date"
+      },
+      "required": false,
+      "value": "27/11/2026",
+      "error": "must be a date, YYYY-MM-DD"
+    },
+    {
+      "name": "a secret",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "secret"
+      },
+      "required": false,
+      "value": "abcd efgh ijkl mnop",
+      "error": null
+    },
+    {
+      "name": "a secret with a trailing newline is trimmed first",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "secret"
+      },
+      "required": false,
+      "value": "abcd efgh ijkl mnop\n",
+      "error": null
+    },
+    {
+      "name": "a secret with a line break inside",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "secret"
+      },
+      "required": false,
+      "value": "abcd\nefgh",
+      "error": "can't contain line breaks or control characters"
+    },
+    {
+      "name": "a secret with a tab inside",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "format": "secret"
+      },
+      "required": false,
+      "value": "abcd\tefgh",
+      "error": "can't contain line breaks or control characters"
+    },
+    {
+      "name": "a value matching a helper form's pattern",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "pattern": "[A-Z]{3}-[0-9]{4}"
+      },
+      "required": false,
+      "value": "LRK-2026",
+      "error": null
+    },
+    {
+      "name": "a pattern matches the whole value, not part of it",
+      "field": {
+        "title": "Sample",
+        "type": "string",
+        "pattern": "[A-Z]{3}-[0-9]{4}"
+      },
+      "required": false,
+      "value": "xLRK-2026",
+      "error": "isn't in the expected form"
+    },
+    {
+      "name": "an integer",
+      "field": {
+        "title": "Sample",
+        "type": "integer"
+      },
+      "required": false,
+      "value": 7,
+      "error": null
+    },
+    {
+      "name": "an integer field given a fraction",
+      "field": {
+        "title": "Sample",
+        "type": "integer"
+      },
+      "required": false,
+      "value": 7.5,
+      "error": "must be a whole number"
+    },
+    {
+      "name": "an integer sent as text",
+      "field": {
+        "title": "Sample",
+        "type": "integer"
+      },
+      "required": false,
+      "value": "7",
+      "error": "must be a number"
+    },
+    {
+      "name": "an integer below minimum",
+      "field": {
+        "title": "Sample",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 14
+      },
+      "required": false,
+      "value": 0,
+      "error": "must be at least 1"
+    },
+    {
+      "name": "an integer above maximum",
+      "field": {
+        "title": "Sample",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 14
+      },
+      "required": false,
+      "value": 15,
+      "error": "must be at most 14"
+    },
+    {
+      "name": "an integer at maximum",
+      "field": {
+        "title": "Sample",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 14
+      },
+      "required": false,
+      "value": 14,
+      "error": null
+    },
+    {
+      "name": "a number to two places with multipleOf 0.01",
+      "field": {
+        "title": "Sample",
+        "type": "number",
+        "multipleOf": 0.01
+      },
+      "required": false,
+      "value": 19.99,
+      "error": null
+    },
+    {
+      "name": "a number to three places with multipleOf 0.01",
+      "field": {
+        "title": "Sample",
+        "type": "number",
+        "multipleOf": 0.01
+      },
+      "required": false,
+      "value": 19.995,
+      "error": "must be a multiple of 0.01"
+    },
+    {
+      "name": "a number with a fraction",
+      "field": {
+        "title": "Sample",
+        "type": "number"
+      },
+      "required": false,
+      "value": 2.5,
+      "error": null
+    },
+    {
+      "name": "a required number of zero is an answer",
+      "field": {
+        "title": "Sample",
+        "type": "number"
+      },
+      "required": true,
+      "value": 0,
+      "error": null
+    },
+    {
+      "name": "a checkbox ticked",
+      "field": {
+        "title": "Sample",
+        "type": "boolean"
+      },
+      "required": false,
+      "value": true,
+      "error": null
+    },
+    {
+      "name": "a checkbox left clear is an answer",
+      "field": {
+        "title": "Sample",
+        "type": "boolean"
+      },
+      "required": true,
+      "value": false,
+      "error": null
+    },
+    {
+      "name": "a checkbox sent as text",
+      "field": {
+        "title": "Sample",
+        "type": "boolean"
+      },
+      "required": false,
+      "value": "true",
+      "error": "must be true or false"
+    }
+  ]
+}

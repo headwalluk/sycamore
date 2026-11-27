@@ -52,6 +52,7 @@ describe("forms store", () => {
       conversationId,
       contactId: "contact-1",
       source: "agent",
+      openedBy: "agent",
       definition: definition(),
       expiryMinutes: EXPIRY_MINUTES,
       now: OPENED,

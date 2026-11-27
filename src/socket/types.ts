@@ -255,7 +255,7 @@ export type ClientMessage =
 
 /**
  * What the client can do, sent once after `welcome`. Names the daemon doesn't know are ignored.
- * `forms` lets the agent's turns on this connection open forms.
+ * `forms` lets the agent's turns on this connection open forms. Answered by `client_hello_ack`.
  */
 export interface ClientHelloMessage {
   type: "client_hello";
@@ -270,6 +270,8 @@ export interface FormRequestMessage {
   /** Omit for the helper's only form. */
   form?: string;
   params?: Record<string, string>;
+  /** Chosen by the client, opaque to the daemon; echoed on the `form` or `error` that answers. */
+  request_id?: string;
 }
 
 /** The person's answer to a `form`. `values` only with `ok`. */
@@ -414,8 +416,34 @@ export interface ErrorMessage {
    * fetching several files at once can tell which one failed.
    */
   attachment_id?: string;
-  /** Set when the error answers a `form_submit` or `form_request`: the form it's about. */
+  /**
+   * The request this error answers: a `form_request`'s own `request_id` (when it sent one), or a
+   * `form_submit`'s `form_id`. A client doesn't treat an error with one as the end of a chat turn.
+   */
   request_id?: string;
+}
+
+/** A form waiting for an answer, listed in `client_hello_ack`. */
+export interface PendingFormSummary {
+  form_id: string;
+  conversation_id: string;
+  conversation_title: string | null;
+  /** The form's title. */
+  title: string;
+  /** UTC ISO. */
+  expires_at: string;
+}
+
+/**
+ * The reply to `client_hello`: the capabilities the daemon accepted for this connection, which
+ * apply to every message sent after the hello. With `forms`, every form waiting in the contact's
+ * conversations.
+ */
+export interface ClientHelloAckMessage {
+  type: "client_hello_ack";
+  capabilities: string[];
+  /** Present when `forms` was accepted. */
+  pending_forms?: PendingFormSummary[];
 }
 
 /** Who asked for a form, written by the daemon, never by the agent. */
@@ -426,7 +454,10 @@ export interface FormAskedBy {
   helper?: string;
 }
 
-/** A form to show the person, sent after the turn that opened it (or in reply to `form_request`). */
+/**
+ * A form to show the person. Sent to every connection of the contact that sent `client_hello`
+ * with `forms`: after the turn that opened it, or when a `form_request` opened it.
+ */
 export interface FormMessage {
   type: "form";
   form_id: string;
@@ -435,8 +466,10 @@ export interface FormMessage {
   expires_at: string;
   definition: FormDefinition;
   asked_by: FormAskedBy;
-  /** Secret fields only: field name → the daemon's line saying where the value goes. */
+  /** Every field: field name → the daemon's line saying where the answer goes. */
   destinations: Record<string, string>;
+  /** On the copy that answers a `form_request` carrying one: that request's id. */
+  request_id?: string;
 }
 
 export const FORM_REPLY_STATUS = {
@@ -448,7 +481,10 @@ export const FORM_REPLY_STATUS = {
 } as const;
 export type FormReplyStatus = (typeof FORM_REPLY_STATUS)[keyof typeof FORM_REPLY_STATUS];
 
-/** The outcome of a `form_submit`, or an unprompted note that a shown form expired. */
+/**
+ * The outcome of a `form_submit` to the connection that sent it, and, when the form closes
+ * (submitted, cancelled, expired), the same news to every other forms connection of the contact.
+ */
 export interface FormStatusMessage {
   type: "form_status";
   form_id: string;
@@ -456,6 +492,8 @@ export interface FormStatusMessage {
   status: FormReplyStatus;
   /** With `invalid`: field name → what's wrong. The form stays open. */
   errors?: Record<string, string>;
+  /** True when a chat turn has started on this connection and its `response` will follow. */
+  turn: boolean;
 }
 
 export interface PongMessage {
@@ -716,4 +754,5 @@ export type ServerMessage =
   | UploadSavedMessage
   | AttachmentDataMessage
   | FormMessage
-  | FormStatusMessage;
+  | FormStatusMessage
+  | ClientHelloAckMessage;

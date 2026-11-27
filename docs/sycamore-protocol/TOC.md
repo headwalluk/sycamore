@@ -1,7 +1,7 @@
 ---
 title: Chat-socket protocol reference
 summary: The Sycamore chat-socket protocol for client authors: transport and framing, the full set of client and server messages, and a Go cookbook. Self-contained; a client author shouldn't need the daemon source. The sycamore-client Go TUI is built against this set.
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # Chat-socket protocol: table of contents
@@ -20,3 +20,6 @@ Read these in order:
 4. **[go-cookbook.md](./go-cookbook.md)**: Go worked examples: type bindings,
    hello-world connect-and-chat, slash-command mapping, capture, reconnect, image
    handling, and testing without a daemon.
+5. **[form-field-checks.json](./form-field-checks.json)**: shared test cases for
+   the checks a form's values get, with the daemon's exact messages. The
+   daemon's tests run them; a client that checks as the person types can too.
