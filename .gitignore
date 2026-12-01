@@ -21,5 +21,7 @@ var/*
 # Private working notes and their checkout, kept out of the public repo.
 CLAUDE.local.md
 dev-notes/
+# Local copies of planning pages from Headwall ISP.
+.hisp/
 code-analysis/
 code-analysis-*/
