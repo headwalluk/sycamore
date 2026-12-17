@@ -1,7 +1,7 @@
 ---
 title: Configuration reference (sycamore.toml)
 summary: The complete operator-facing guide to sycamore.toml: what each section is for, when you'd change it, and the gotchas. Exact defaults live in the shipped templates/sycamore-sample.toml, which seeds your sycamore.toml on first start; this explains them.
-updated: 2026-11-26
+updated: 2026-12-17
 ---
 
 # Configuration reference: `sycamore.toml`
@@ -364,7 +364,8 @@ Native HTML-to-readable-text fetching. The knobs you might touch:
 `max_response_bytes` (5 MB default cap), `timeout_seconds` (30),
 `respect_robots_txt` (true: opting out per-call is audited), and
 `allow_internal` (false: the gate for fetching internal addresses).
-Leave the rest at default.
+`max_redirects` (5) caps how many redirects one fetch follows, and
+`user_agent` changes how Sycamore names itself to the sites it fetches.
 
 `max_response_bytes` and `timeout_seconds` are ceilings as well as defaults:
 the agent can ask for less on a call, never more.
@@ -399,8 +400,8 @@ api_key = "BSA-..."          # https://api.search.brave.com/
 Result counts (`default_max_results`, 10, and `hard_max_results`, 25) and the
 per-search `timeout_seconds` (15) can be changed; `[tools.web_search.brave]
 endpoint` points at a different Brave API address. Rate-limit controls
-(`min_interval_ms`, `rate_limit_retries`, `rate_limit_backoff_ms`) exist for
-operators hitting provider 429s. The defaults are fine until you do.
+(`min_interval_ms`, 0; `rate_limit_retries`, 1; `rate_limit_backoff_ms`, 1000)
+exist for operators hitting provider 429s. The defaults are fine until you do.
 
 ---
 
@@ -437,7 +438,7 @@ strategy = "standard-2026-04"
   short-term `max_age_hours`) are still accepted but nothing reads them today;
   they've left the sample template, and `sycamore doctor` flags them.
   What matters is the long-term **topic-decant rollup** shape
-  (`max_daily_files`, `decant_batch_size`, `misc_promote_bullets`). The rollup
+  (`max_daily_files`, 14; `decant_batch_size`, 4; `misc_promote_bullets`, 10). The rollup
   keeps recent daily memory files raw and decants older ones into curated
   per-topic files. It's driven by the `long_term` housekeeping target.
   Long-term memory reaches each request as a **catalog**: an index of topics,

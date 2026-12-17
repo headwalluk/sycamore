@@ -1,7 +1,7 @@
 ---
 title: sycamore doctor
 summary: The health check. `sycamore doctor` reads an agent's config and setup and says what's wrong and how to fix it, without changing anything. Covers when to run it (after every upgrade), what each group of checks looks at (config, settings, runtime, the systemd services, database, identity and SOUL.md placeholders, memory upkeep, backups, helpers, context TOCs, attachments, editor leftovers, leftovers), the --since, --all, --live and --json options, the exit statuses, and why it still runs when the config is too broken for the daemon to start.
-updated: 2026-11-26
+updated: 2026-12-17
 ---
 
 # sycamore doctor
@@ -10,7 +10,7 @@ updated: 2026-11-26
 
 ```
 $ sycamore doctor
-Sycamore 1.0.4
+Sycamore 1.1.0
 
 Config
   ✓ /home/zee/.sycamore/sycamore.toml is mode 0600
