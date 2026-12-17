@@ -103,6 +103,8 @@ export class Scheduler {
   private timer: ReturnType<typeof setInterval> | null = null;
   private stopping = false;
   private inflightPromises: Set<Promise<void>> = new Set();
+  /** The tick now running, or the last one; `stop()` waits for it. Never rejects. */
+  private currentTick: Promise<void> = Promise.resolve();
 
   constructor(deps: SchedulerDeps, config: SchedulerConfig) {
     this.db = deps.db;
@@ -130,7 +132,10 @@ export class Scheduler {
     }
     const tracker = daydream.activityTracker;
     const periods = daydream.settings.periods
-      .map((p) => `${p.windowText} (idle ${p.idleMinutes}m, gap ${p.minGapMinutes}m)`)
+      .map(
+        (period) =>
+          `${period.windowText} (idle ${period.idleMinutes}m, gap ${period.minGapMinutes}m)`,
+      )
       .join(", ");
     log.info("daydream: timer on", {
       periods,
@@ -179,8 +184,8 @@ export class Scheduler {
 
   /**
    * Gracefully stop the scheduler.
-   * Stops accepting new work and waits for in-flight dispatches
-   * to complete, up to the configured grace period.
+   * Stops accepting new work and waits for the tick in progress and
+   * in-flight dispatches to complete, up to the configured grace period.
    */
   async stop(): Promise<void> {
     this.stopping = true;
@@ -192,24 +197,36 @@ export class Scheduler {
 
     this.emitter.removeAllListeners("wake");
 
-    if (this.inflightPromises.size > 0) {
+    if (this.isTicking || this.inflightPromises.size > 0) {
       log.info("scheduler stopping, waiting for in-flight work", {
         inflight: this.inflightPromises.size,
+        isTicking: this.isTicking,
       });
 
       const grace = this.config.shutdownGraceSeconds * 1000;
-      const deadline = new Promise<void>((resolve) => setTimeout(resolve, grace));
+      let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<void>((resolve) => {
+        deadlineTimer = setTimeout(resolve, grace);
+      });
 
-      await Promise.race([Promise.all(this.inflightPromises), deadline]);
+      await Promise.race([this.drain(), deadline]);
+      clearTimeout(deadlineTimer);
 
-      if (this.inflightPromises.size > 0) {
+      if (this.isTicking || this.inflightPromises.size > 0) {
         log.warn("scheduler shutdown grace expired, abandoning in-flight work", {
           remaining: this.inflightPromises.size,
+          isTicking: this.isTicking,
         });
       }
     }
 
     log.info("scheduler stopped");
+  }
+
+  /** Wait for the tick in progress, then for the work in flight once it's done. */
+  private async drain(): Promise<void> {
+    await this.currentTick;
+    await Promise.all(this.inflightPromises);
   }
 
   /**
@@ -220,7 +237,15 @@ export class Scheduler {
   private async runTick(): Promise<void> {
     if (this.isTicking || this.stopping) return;
     this.isTicking = true;
+    this.currentTick = this.tick();
+    await this.currentTick;
+  }
 
+  /**
+   * One tick's work. `stop()` can be called during any of its awaits, so
+   * `stopping` is checked again before anything is claimed or started.
+   */
+  private async tick(): Promise<void> {
     try {
       const now = new Date().toISOString();
       const availableSlots = this.config.maxConcurrentRuns - this.inflightCount;
@@ -273,7 +298,9 @@ export class Scheduler {
       // already excludes programs holding the DB lock (running_since set);
       // the in-memory set closes the window between this tick's query and
       // the async dispatch claiming that lock.
-      const eligiblePrograms = duePrograms.filter((p) => !this.inflightPrograms.has(p.id));
+      const eligiblePrograms = duePrograms.filter(
+        (program) => !this.inflightPrograms.has(program.id),
+      );
 
       // Cap at available slots (triggers first, then programs).
       const toDispatch = eligible.slice(0, availableSlots);
@@ -293,6 +320,7 @@ export class Scheduler {
 
       // Dispatch each trigger candidate asynchronously.
       for (const trigger of toDispatch) {
+        if (this.stopping) break;
         // Claim it before counting it: if the claim throws, the tick's
         // catch logs it and the slot was never taken, so capacity can't
         // leak. The status check makes the claim conditional, so a
@@ -305,6 +333,13 @@ export class Scheduler {
             triggerId: trigger.id,
           });
           continue;
+        }
+        if (this.stopping) {
+          // Stopped while claiming: hand it back for the next start.
+          await this.db("trigger_queue")
+            .where({ id: trigger.id, status: "processing" })
+            .update({ status: "pending", picked_up_at: null });
+          break;
         }
         this.inflightCount++;
 
@@ -322,6 +357,7 @@ export class Scheduler {
 
       // Dispatch each due program iteration (M46).
       for (const row of programsToDispatch) {
+        if (this.stopping) break;
         this.inflightCount++;
         this.inflightPrograms.add(row.id);
         const promise = this.dispatchProgram(row);
@@ -336,7 +372,7 @@ export class Scheduler {
 
       // Daydream (M50.1): only on a tick that dispatched nothing else.
       const dispatchedNothing = toDispatch.length === 0 && programsToDispatch.length === 0;
-      if (dispatchedNothing) {
+      if (dispatchedNothing && !this.stopping) {
         await this.maybeStartDaydream(now);
       }
     } catch (err) {
@@ -372,6 +408,7 @@ export class Scheduler {
     if (!daydream || this.isDaydreaming) return;
 
     const gate = await checkDaydreamGates(daydream, now);
+    if (this.stopping) return;
     if (!gate.open) {
       log.debug("daydream: held", { reason: gate.reason, period: gate.period ?? "none" });
       return;

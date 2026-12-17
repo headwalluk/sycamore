@@ -344,7 +344,7 @@ describe("Scheduler", () => {
     );
     scheduler.start();
     scheduler.signal();
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((resolve) => setTimeout(resolve, 100));
 
     const row = await db("trigger_queue").where("id", triggerId).first();
     expect(row.status).toBe("pending");
@@ -397,6 +397,57 @@ describe("Scheduler", () => {
       expect(row.status).not.toBe("pending");
     });
     await scheduler.stop();
+  });
+
+  it("waits for a claim in progress when stopped, and hands the trigger back unstarted", async () => {
+    const convId = await insertConversation(db, principalId);
+    const past = new Date(Date.now() - 1000).toISOString();
+    const triggerId = await insertTriggerQueueEntry(db, {
+      target_id: convId,
+      not_before: past,
+      enqueued_at: past,
+    });
+
+    // Hold the claim after it has reached the database, until released.
+    let isClaiming = false;
+    let releaseClaim: () => void = () => {};
+    const claimHeld = new Promise<void>((resolve) => {
+      releaseClaim = resolve;
+    });
+    const slowDb = new Proxy(db, {
+      apply(target, thisArg, args: Parameters<Knex>) {
+        const builder = Reflect.apply(target, thisArg, args) as Knex.QueryBuilder;
+        if (args[0] !== "trigger_queue" || isClaiming) return builder;
+        const realUpdate = builder.update.bind(builder);
+        builder.update = (async (...updateArgs: Parameters<typeof realUpdate>) => {
+          isClaiming = true;
+          const claimed: unknown = await realUpdate(...updateArgs);
+          await claimHeld;
+          return claimed;
+        }) as unknown as typeof builder.update;
+        return builder;
+      },
+    });
+    const scheduler = new Scheduler(
+      { db: slowDb, triggerRunnerDeps: makeDeps() },
+      { ...DEFAULT_SCHEDULER_CONFIG, fallbackTickSeconds: 300 },
+    );
+    scheduler.start();
+    scheduler.signal();
+    await vi.waitFor(() => expect(isClaiming).toBe(true));
+
+    let isStopped = false;
+    const stopping = scheduler.stop().then(() => {
+      isStopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(isStopped).toBe(false);
+
+    releaseClaim();
+    await stopping;
+    const row = await db("trigger_queue").where("id", triggerId).first();
+    expect(row).toMatchObject({ status: "pending", picked_up_at: null, attempts: 0 });
+    expect(await db("turns").where("conversation_id", convId)).toHaveLength(0);
   });
 
   it("stop() is safe to call multiple times", async () => {
