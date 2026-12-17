@@ -6,7 +6,7 @@
  */
 
 import type { SecretRedactor } from "../lib/secret-redactor.js";
-import type { SecretEntry, SecretListEntry, SecretsBackend } from "./backend.js";
+import type { SecretEntry, SecretInput, SecretListEntry, SecretsBackend } from "./backend.js";
 
 export class RedactingSecretsBackend implements SecretsBackend {
   private readonly inner: SecretsBackend;
@@ -62,9 +62,15 @@ export class RedactingSecretsBackend implements SecretsBackend {
   }
 
   async set(name: string, value: string, label: string): Promise<void> {
-    await this.inner.set(name, value, label);
-    this.redactor.add(name, value);
-    this.storeNames.add(name);
+    await this.setMany([{ name, value, label }]);
+  }
+
+  async setMany(secrets: readonly SecretInput[]): Promise<void> {
+    await this.inner.setMany(secrets);
+    for (const { name, value } of secrets) {
+      this.redactor.add(name, value);
+      this.storeNames.add(name);
+    }
   }
 
   async delete(name: string): Promise<boolean> {

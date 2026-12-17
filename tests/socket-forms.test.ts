@@ -598,17 +598,20 @@ describe("input forms over the chat socket", () => {
     expect(row).toEqual({ status: "cancelled", opened_by: "person" });
   });
 
-  it("saves a form's secrets all or none, putting back what a failed save changed", async () => {
+  it("stores none of a form's secrets when the save fails, and keeps the form open", async () => {
     writeWordPressHelper();
     const store = new InMemorySecretsBackend();
     await store.set("larkspur_wp_user", "old-user-name", "User");
+    const statusesDuringSave: string[] = [];
     const failing: SecretsBackend = {
       get: (name) => store.get(name),
       list: () => store.list(),
       delete: (name) => store.delete(name),
-      set: async (name, value, label) => {
-        if (name === "larkspur_wp_app_password") throw new Error("disk full");
-        await store.set(name, value, label);
+      set: (name, value, label) => store.set(name, value, label),
+      setMany: async () => {
+        const row = await db("forms").first("status");
+        statusesDuringSave.push(row.status);
+        throw new Error("disk full");
       },
     };
     const { socket, messages } = await start({ secretsBackend: failing });
@@ -631,13 +634,33 @@ describe("input forms over the chat socket", () => {
       status: "invalid",
       turn: false,
       errors: {
-        larkspur_wp_user: "not saved, because another secret in this form couldn't be",
+        larkspur_wp_user: "couldn't be saved; see the daemon's log",
         larkspur_wp_app_password: "couldn't be saved; see the daemon's log",
       },
     });
     expect((await store.get("larkspur_wp_user"))?.value).toBe("old-user-name");
-    expect(await store.get("larkspur_wp_app_password")).toBeNull();
+    expect(statusesDuringSave).toEqual(["saving"]);
     const row = await db("forms").where("id", form.form_id).first("status");
     expect(row.status).toBe("pending");
+  });
+
+  it("opens only one form when two are requested in a conversation at once", async () => {
+    writeWordPressHelper();
+    const { socket, messages } = await start();
+    const request =
+      JSON.stringify({
+        type: "form_request",
+        conversation_id: conversationId,
+        helper: "wordpress-content",
+        params: { site: "larkspur" },
+      }) + "\n";
+    const fromIndex = messages.length;
+
+    socket.write(request + request);
+    await waitFor(messages, "form", fromIndex);
+    const refusal = await waitFor(messages, "error", fromIndex);
+
+    expect(refusal).toMatchObject({ message: expect.stringContaining("already waiting") });
+    expect(await db("forms").select("id")).toHaveLength(1);
   });
 });

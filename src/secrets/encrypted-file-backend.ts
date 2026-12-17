@@ -33,13 +33,13 @@
  * wholesale).
  */
 
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 import { log } from "../lib/log.js";
 import { acquireProcessLock } from "../lib/process-lock.js";
-import type { SecretEntry, SecretListEntry, SecretsBackend } from "./backend.js";
+import type { SecretEntry, SecretInput, SecretListEntry, SecretsBackend } from "./backend.js";
 import { rethrowUnlessSyntaxError } from "../lib/expected-errors.js";
 
 // ── Crypto parameters ────────────────────────────────────────────
@@ -132,21 +132,27 @@ export class EncryptedFileBackend implements SecretsBackend {
         const { value: unusedValue, ...rest } = entry;
         return rest;
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((left, right) => left.name.localeCompare(right.name));
   }
 
   async set(name: string, value: string, label: string): Promise<void> {
+    await this.setMany([{ name, value, label }]);
+  }
+
+  async setMany(secrets: readonly SecretInput[]): Promise<void> {
     await this.change(() => {
       const ts = this.now();
-      const existing = this.cache.get(name);
-      this.cache.set(name, {
-        name,
-        value,
-        label,
-        createdAt: existing?.createdAt ?? ts,
-        updatedAt: ts,
-      });
-      return true;
+      for (const { name, value, label } of secrets) {
+        const existing = this.cache.get(name);
+        this.cache.set(name, {
+          name,
+          value,
+          label,
+          createdAt: existing?.createdAt ?? ts,
+          updatedAt: ts,
+        });
+      }
+      return secrets.length > 0;
     });
   }
 
@@ -195,21 +201,28 @@ export class EncryptedFileBackend implements SecretsBackend {
   // ── Load / persist ─────────────────────────────────────────────
 
   private async ensureLoaded(): Promise<void> {
-    if (!existsSync(this.filePath)) {
-      // First run — no file yet. Start empty; salt + key are
-      // generated on the first persist.
-      if (!this.loaded) {
-        this.cache = new Map();
-        this.loaded = true;
-        this.loadedMtimeMs = null;
-      }
-      return;
-    }
-
     // Stat before every op so external writes (admin CLI while the
     // daemon is running) are noticed without a restart. `mtimeMs` has
-    // millisecond resolution on every filesystem we support.
-    const currentMtimeMs = statSync(this.filePath).mtimeMs;
+    // millisecond resolution on every filesystem we support. Only a
+    // missing file gives undefined; any other failure throws.
+    const fileStats = statSync(this.filePath, { throwIfNoEntry: false });
+    if (fileStats === undefined) {
+      // No file: the first run, or the operator has moved the store away
+      // to cut off access, so drop anything read from it earlier. Salt and
+      // key are generated on the next persist.
+      if (this.loadedMtimeMs !== null) {
+        log.warn("secrets: the encrypted store has gone; its secrets are no longer available", {
+          path: this.filePath,
+        });
+      }
+      this.cache = new Map();
+      this.salt = null;
+      this.derivedKey = null;
+      this.loaded = true;
+      this.loadedMtimeMs = null;
+      return;
+    }
+    const currentMtimeMs = fileStats.mtimeMs;
     if (this.loaded && this.loadedMtimeMs === currentMtimeMs) return;
 
     const raw = readFileSync(this.filePath, "utf-8");
@@ -279,7 +292,7 @@ export class EncryptedFileBackend implements SecretsBackend {
 
     this.salt = salt;
     this.derivedKey = key;
-    this.cache = new Map(entries.map((e) => [e.name, e]));
+    this.cache = new Map(entries.map((entry) => [entry.name, entry]));
     this.loaded = true;
     this.loadedMtimeMs = currentMtimeMs;
 

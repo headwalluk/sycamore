@@ -14,7 +14,9 @@ import { expiredNote, formMessage, resultNote, resultTranscriptLine } from "../f
 import {
   FORM_OPENED_BY,
   FORM_STATUS,
-  answerForm,
+  cancelForm,
+  claimForm,
+  completeForm,
   expireDueForms,
   getForm,
   pendingForms,
@@ -24,7 +26,7 @@ import {
   type FormResult,
   type StoredForm,
 } from "../forms/store.js";
-import type { SecretEntry, SecretsBackend } from "../secrets/backend.js";
+import type { SecretsBackend } from "../secrets/backend.js";
 import {
   FORM_REPLY_STATUS,
   type ClientHelloAckMessage,
@@ -46,9 +48,7 @@ const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
 const REQUEST_ID_MAX_CHARS = 128;
 
 const SAVE_FAILED_MESSAGE = "couldn't be saved; see the daemon's log";
-const NOT_SAVED_MESSAGE = "not saved, because another secret in this form couldn't be";
-const ROLLBACK_FAILED_MESSAGE =
-  "was saved, but couldn't be put back as it was; check it with sycamore secret list";
+const NO_STORE_MESSAGE = "this agent has no secret store";
 
 /** `[forms]` as the socket needs it. */
 export interface SocketForms {
@@ -350,11 +350,12 @@ export class SocketFormsHandler {
     allValues: Record<string, string | number | boolean> = {},
   ): Promise<void> {
     const isSubmitted = result !== null;
-    const status = isSubmitted ? FORM_STATUS.submitted : FORM_STATUS.cancelled;
-    const isWinner = await answerForm(this.deps.db, form.id, status, result);
+    const isWinner = isSubmitted
+      ? await claimForm(this.deps.db, form.id)
+      : await cancelForm(this.deps.db, form.id);
     let isSaved = isWinner;
     if (isWinner && result !== null) {
-      isSaved = await this.saveSecrets(socket, form, result, allValues);
+      isSaved = await this.saveAnswer(socket, form, result, allValues);
     }
     if (!isWinner) {
       this.status(socket, form, FORM_REPLY_STATUS.alreadyAnswered, false);
@@ -368,7 +369,7 @@ export class SocketFormsHandler {
       log.info("forms: answered", {
         formId: form.id,
         conversationId: form.conversationId,
-        status,
+        status: replyStatus,
         openedBy: form.openedBy,
         secretsStored: Object.keys(result?.secretsStored ?? {}),
         isTurn,
@@ -386,81 +387,62 @@ export class SocketFormsHandler {
   }
 
   /**
-   * Write every secret field, or none: on a failure, put back the ones already written as they
-   * were, reopen the form, and say which field failed.
+   * Store a claimed form's secrets, then record its answer. If the secrets can't be stored, reopen
+   * the form and say so by each secret field. Returns whether the answer was saved.
    */
-  private async saveSecrets(
+  private async saveAnswer(
     socket: Socket,
     form: StoredForm,
     result: FormResult,
     allValues: Record<string, string | number | boolean>,
   ): Promise<boolean> {
-    const backend = this.deps.forms.secretsBackend;
-    const names = Object.keys(result.secretsStored);
-    let errors: Record<string, string> = {};
-    if (backend === null && names.length > 0) {
-      for (const name of names) errors[name] = "this agent has no secret store";
-    } else if (backend !== null) {
-      const previous = new Map<string, SecretEntry | null>();
-      let failedName: string | undefined;
-      for (const name of names) {
-        const label = form.definition.schema.properties[name]?.title ?? "";
-        try {
-          previous.set(name, await backend.get(name));
-          await backend.set(name, String(allValues[name]), label);
-        } catch (error) {
-          log.error("forms: saving a secret from a form failed", { formId: form.id, name, error });
-          failedName = name;
-          break;
-        }
-      }
-      if (failedName !== undefined) {
-        errors = await this.rollBack(backend, form, names, failedName, previous);
-      }
+    let problem: string | undefined;
+    try {
+      problem = await this.saveSecrets(form, result, allValues);
+      if (problem === undefined) await completeForm(this.deps.db, form.id, result);
+    } catch (error) {
+      // Left claimed, the form would block every later one until the next restart.
+      log.error("forms: recording an answer failed; reopening the form", { formId: form.id });
+      await reopenForm(this.deps.db, form.id);
+      throw error;
     }
-    const isSaved = Object.keys(errors).length === 0;
-    if (!isSaved) {
+    if (problem !== undefined) {
+      const errors: Record<string, string> = {};
+      for (const name of Object.keys(result.secretsStored)) errors[name] = problem;
       await reopenForm(this.deps.db, form.id);
       this.status(socket, form, FORM_REPLY_STATUS.invalid, false, errors);
     }
-    return isSaved;
+    return problem === undefined;
   }
 
-  /** Undo the secrets a failed save wrote, and return the errors to show for each field. */
-  private async rollBack(
-    backend: SecretsBackend,
+  /** Store a form's secrets in one write, all or none. Returns what went wrong, if anything. */
+  private async saveSecrets(
     form: StoredForm,
-    names: readonly string[],
-    failedName: string,
-    previous: ReadonlyMap<string, SecretEntry | null>,
-  ): Promise<Record<string, string>> {
-    const errors: Record<string, string> = {};
-    for (const name of names) {
-      const isWritten = name !== failedName && previous.has(name);
-      errors[name] = name === failedName ? SAVE_FAILED_MESSAGE : NOT_SAVED_MESSAGE;
-      if (isWritten) {
-        const before = previous.get(name) ?? null;
-        try {
-          if (before === null) {
-            await backend.delete(name);
-          } else {
-            await backend.set(name, before.value, before.label);
-          }
-        } catch (error) {
-          log.error("forms: putting back a secret after a failed save failed", {
-            formId: form.id,
-            name,
-            error,
-          });
-          errors[name] = ROLLBACK_FAILED_MESSAGE;
-        }
+    result: FormResult,
+    allValues: Record<string, string | number | boolean>,
+  ): Promise<string | undefined> {
+    const backend = this.deps.forms.secretsBackend;
+    const secrets = Object.keys(result.secretsStored).map((name) => ({
+      name,
+      value: String(allValues[name]),
+      label: form.definition.schema.properties[name]?.title ?? "",
+    }));
+    let problem: string | undefined;
+    if (secrets.length > 0 && backend === null) {
+      problem = NO_STORE_MESSAGE;
+    } else if (secrets.length > 0 && backend !== null) {
+      try {
+        await backend.setMany(secrets);
+      } catch (error) {
+        log.error("forms: saving a form's secrets failed; none was stored", {
+          formId: form.id,
+          names: secrets.map((secret) => secret.name),
+          error,
+        });
+        problem = SAVE_FAILED_MESSAGE;
       }
     }
-    log.warn("forms: a form's secrets weren't saved; the ones written were put back", {
-      formId: form.id,
-      failedName,
-    });
-    return errors;
+    return problem;
   }
 
   /** Expire overdue forms and tell every forms connection of each one's contact. */

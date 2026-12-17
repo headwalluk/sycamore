@@ -11,6 +11,8 @@ import type { FormDefinition, FormSource, SubmittedValue } from "./definition.js
 
 export const FORM_STATUS = {
   pending: "pending",
+  /** Claimed by a submission whose secrets are being stored; never left like this for long. */
+  saving: "saving",
   submitted: "submitted",
   cancelled: "cancelled",
   expired: "expired",
@@ -169,25 +171,80 @@ export async function pendingFormsForContact(
 }
 
 /**
- * Record an answer, only if the form is still pending: of two answers racing, one wins. Returns
- * true for the winner.
+ * The form that stops another being opened in a conversation, if any: one waiting for its answer,
+ * or one whose answer is being saved (it goes back to waiting if the save fails).
  */
-export async function answerForm(
+export async function blockingForm(
+  db: Knex,
+  conversationId: string,
+  now: Date = new Date(),
+): Promise<StoredForm | undefined> {
+  const row = (await db(TABLE)
+    .where({ conversation_id: conversationId })
+    .where((either) =>
+      either
+        .where("status", FORM_STATUS.saving)
+        .orWhere((waiting) =>
+          waiting.where("status", FORM_STATUS.pending).where("expires_at", ">", now.toISOString()),
+        ),
+    )
+    .orderBy("created_at", "asc")
+    .first()) as FormRow | undefined;
+  return row ? fromRow(row) : undefined;
+}
+
+/** Move a form on from pending, only if it's still open: of two answers racing, one wins. */
+async function claimPending(
   db: Knex,
   formId: string,
-  status: typeof FORM_STATUS.submitted | typeof FORM_STATUS.cancelled,
-  result: FormResult | null,
-  now: Date = new Date(),
+  changes: Partial<FormRow>,
+  now: Date,
 ): Promise<boolean> {
   const updated = await db(TABLE)
     .where({ id: formId, status: FORM_STATUS.pending })
     .where("expires_at", ">", now.toISOString())
-    .update({
-      status,
-      answered_at: now.toISOString(),
-      result: result === null ? null : JSON.stringify(result),
-    });
+    .update(changes);
   return updated === 1;
+}
+
+/** Record that a form was cancelled. Returns false if another answer got there first. */
+export async function cancelForm(
+  db: Knex,
+  formId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const changes = { status: FORM_STATUS.cancelled, answered_at: now.toISOString() };
+  return claimPending(db, formId, changes, now);
+}
+
+/**
+ * Claim a form for a submission, before its secrets are stored. Returns false if another answer
+ * got there first. Follow with `completeForm`, or `reopenForm` if the save fails; a form a crash
+ * left claimed is reopened at startup.
+ */
+export async function claimForm(
+  db: Knex,
+  formId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  return claimPending(db, formId, { status: FORM_STATUS.saving }, now);
+}
+
+/** Record a claimed form's answer, once its secrets are stored. */
+export async function completeForm(
+  db: Knex,
+  formId: string,
+  result: FormResult,
+  now: Date = new Date(),
+): Promise<void> {
+  const updated = await db(TABLE)
+    .where({ id: formId, status: FORM_STATUS.saving })
+    .update({
+      status: FORM_STATUS.submitted,
+      answered_at: now.toISOString(),
+      result: JSON.stringify(result),
+    });
+  if (updated !== 1) throw new Error(`forms: form ${formId} wasn't claimed when completed`);
 }
 
 /** Mark every pending form past its expiry as expired, and return them. */
@@ -229,12 +286,19 @@ export async function takeUntoldExpiredForms(
   return told;
 }
 
-/**
- * Put a submitted form back to pending, when saving its secrets failed after the answer was
- * recorded, so the person can try again.
- */
+/** Put a claimed form back to pending, when its answer couldn't be saved, to be tried again. */
 export async function reopenForm(db: Knex, formId: string): Promise<void> {
   await db(TABLE)
-    .where({ id: formId, status: FORM_STATUS.submitted })
-    .update({ status: FORM_STATUS.pending, answered_at: null, result: null });
+    .where({ id: formId, status: FORM_STATUS.saving })
+    .update({ status: FORM_STATUS.pending });
+}
+
+/**
+ * Put back to pending every form a crash left claimed, so the person is asked again; their answer
+ * wasn't kept. Run at startup, before anything can submit a form. Returns how many there were.
+ */
+export async function reopenInterruptedForms(db: Knex): Promise<number> {
+  const hasTable = await db.schema.hasTable(TABLE);
+  if (!hasTable) return 0;
+  return db(TABLE).where("status", FORM_STATUS.saving).update({ status: FORM_STATUS.pending });
 }

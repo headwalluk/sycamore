@@ -34,6 +34,13 @@ export type SecretListEntry = Omit<SecretEntry, "value">;
  * The contract every backend implements. `set`, `get`, `list`,
  * `delete` are the four operations the secret tools map onto.
  */
+/** One secret to store with `setMany`. */
+export interface SecretInput {
+  name: string;
+  value: string;
+  label: string;
+}
+
 export interface SecretsBackend {
   /**
    * Retrieve a secret by name. Returns the full entry (including
@@ -55,6 +62,13 @@ export interface SecretsBackend {
    * overwritten on update — passing `""` to blank it is legal.
    */
   set(name: string, value: string, label: string): Promise<void>;
+
+  /**
+   * Store or update several secrets as one change: either all of them are
+   * stored or none is, and no other writer's change is undone. Each follows
+   * the same rules as `set`.
+   */
+  setMany(secrets: readonly SecretInput[]): Promise<void>;
 
   /**
    * Delete a secret. Returns `true` when a record was removed,

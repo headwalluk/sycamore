@@ -552,7 +552,7 @@ The outcome of a [`form_submit`](./client-messages.md#form_submit), to the conne
 
 - Close the form on anything but `invalid`, and drop it wherever it's held. With `invalid` the form is still open: show each message by its field.
 - `turn`: whether to show the thinking state. It's `true` only on the answering connection, after `submitted`, or after `cancelled` of a form the agent opened. Cancelling a form the person opened with `/setup` starts no turn.
-- A form's secrets are saved all or none. If one can't be saved, the others from the same answer are put back as they were, and `invalid` names the field that failed (`couldn't be saved; see the daemon's log`) and the others (`not saved, because another secret in this form couldn't be`). In the rare case a secret can't be put back, its message says so.
+- A form's secrets are saved all or none. If they can't be saved, none is stored, the form stays open, and `invalid` has an entry for every secret field (`couldn't be saved; see the daemon's log`).
 
 ---
 

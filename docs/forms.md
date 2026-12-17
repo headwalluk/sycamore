@@ -35,7 +35,7 @@ The client draws the form from its definition; the agent never sends markup. Abo
 
 When the person presses OK, the daemon checks every value against the form (required fields, types, ranges, formats). A problem goes back to the client field by field and the form stays open. Then:
 
-1. Each secret field is saved in the secret store, named after the field and labelled with its title. Tool-result [redaction](./configuration-reference.md#secrets-in-tool-results) learns the value at once. A form's secrets are saved all or none: if one can't be saved, any already written from the same answer are put back as they were, the form stays open, and it says which field failed. So a credential pair is never left half new, half old.
+1. Each secret field is saved in the secret store, named after the field and labelled with its title. Tool-result [redaction](./configuration-reference.md#secrets-in-tool-results) learns the value at once. A form's secrets are saved in one write, all or none: if it fails, nothing is stored, the form stays open and says so by each secret field. So a credential pair is never left half new, half old. If the daemon stops part way through, the form is open again when it's back.
 2. The plain answers and the names of the secrets stored are recorded. No secret's value is stored anywhere but the secret store.
 3. A new turn starts in the conversation, as if the person had said `Submitted the form "WordPress access for larkspur".` The agent also gets a note, which the chat history doesn't show: the plain answers, and each secret stored with the environment variable it fills, so the agent knows exactly what to pass to `shell_exec`'s `secrets` map.
 

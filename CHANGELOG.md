@@ -19,6 +19,7 @@ The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/
 - **`sycamore doctor` gives the right defaults for `[monologue] enabled` and `[daydream] enabled`.** It said both were off by default; both are on.
 - **The sample `sycamore.toml` shows defaults.** `[chat] max_tool_rounds`, `show_program_conversations`, `show_monologue_conversations` and `[activity.mqtt] topic_prefix` showed example values (30, `true`, `true`, `"sycamore/zee"`) where the template promises defaults. They now show 20, `false`, `false` and `"sycamore"`.
 - **Snapshot clean-up only deletes snapshots.** It matched any `.tgz` in the snapshots folder whose name started with the agent's, so an archive you'd put there yourself (`zee-before-upgrade.tgz`) was deleted once it was older than `snapshot_max_days`. It now matches only the names Sycamore generates.
+- **Moving the secret store away cuts off access at once.** A running daemon that had already read the store kept serving its secrets after the file had gone, until a restart. It now drops them the next time a secret is looked up.
 - **Nothing new starts during shutdown.** A scheduler pass already under way could claim an event or start a program after the scheduler had reported it was stopped. Shutdown now waits for that pass, and an event it had just claimed goes back in the queue.
 
 ## [1.0.4] - 2026-11-26

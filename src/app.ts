@@ -11,6 +11,7 @@ import {
   recoverInflightTriggers,
   recoverRunningPrograms,
 } from "./db/bootstrap.js";
+import { reopenInterruptedForms } from "./forms/store.js";
 import { resolveDirectories, ENSURE_EXIST, applyLegacyProjectsAlias } from "./directories.js";
 import { syncBundledDocs } from "./docs-sync.js";
 import { log } from "./lib/log.js";
@@ -490,6 +491,10 @@ async function main(): Promise<void> {
   await recoverInflightTurns(db);
   await recoverInflightTriggers(db);
   await recoverRunningPrograms(db);
+  const reopenedForms = await reopenInterruptedForms(db);
+  if (reopenedForms > 0) {
+    log.warn("reopened forms whose answers were being saved at the last exit", { reopenedForms });
+  }
   const principalId = await resolveOperatorPrincipal(db, config.env);
 
   // Register LLM providers and build alias map.

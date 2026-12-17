@@ -1,5 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, writeFileSync, statSync, utimesSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EncryptedFileBackend } from "../src/secrets/encrypted-file-backend.js";
@@ -78,7 +88,7 @@ describe("EncryptedFileBackend", () => {
 
     const read = new EncryptedFileBackend({ filePath, passphrase: "p" });
     const listed = await read.list();
-    expect(listed.map((e) => e.name)).toEqual(["alpha", "zulu"]);
+    expect(listed.map((entry) => entry.name)).toEqual(["alpha", "zulu"]);
     for (const entry of listed) {
       expect(entry).not.toHaveProperty("value");
       expect(entry.label).toBeDefined();
@@ -140,12 +150,12 @@ describe("EncryptedFileBackend", () => {
   });
 
   it("delete persists across instances", async () => {
-    const a = new EncryptedFileBackend({ filePath, passphrase: "p" });
-    await a.set("k", "v", "l");
-    expect(await a.delete("k")).toBe(true);
+    const first = new EncryptedFileBackend({ filePath, passphrase: "p" });
+    await first.set("k", "v", "l");
+    expect(await first.delete("k")).toBe(true);
 
-    const b = new EncryptedFileBackend({ filePath, passphrase: "p" });
-    expect(await b.get("k")).toBeNull();
+    const second = new EncryptedFileBackend({ filePath, passphrase: "p" });
+    expect(await second.get("k")).toBeNull();
   });
 
   it("delete returns false for a name that was never stored", async () => {
@@ -203,7 +213,7 @@ describe("EncryptedFileBackend", () => {
     // No .tmp siblings left lying around.
     const fs = await import("node:fs");
     const entries = fs.readdirSync(rootDir);
-    expect(entries.filter((e) => e.endsWith(".tmp"))).toEqual([]);
+    expect(entries.filter((entry) => entry.endsWith(".tmp"))).toEqual([]);
   });
 
   // ── Cross-instance change detection ─────────────────────────────
@@ -234,7 +244,7 @@ describe("EncryptedFileBackend", () => {
   it("picks up a newly-added secret from another instance", async () => {
     const daemon = new EncryptedFileBackend({ filePath, passphrase: "shared" });
     await daemon.set("first", "a", "l");
-    expect((await daemon.list()).map((e) => e.name)).toEqual(["first"]);
+    expect((await daemon.list()).map((entry) => entry.name)).toEqual(["first"]);
 
     const cli = new EncryptedFileBackend({ filePath, passphrase: "shared" });
     await cli.set("second", "b", "l");
@@ -242,7 +252,7 @@ describe("EncryptedFileBackend", () => {
     const future = Date.now() / 1000 + 2;
     utimesSync(filePath, future, future);
 
-    const names = (await daemon.list()).map((e) => e.name);
+    const names = (await daemon.list()).map((entry) => entry.name);
     expect(names).toEqual(["first", "second"]);
     expect((await daemon.get("second"))!.value).toBe("b");
   });
@@ -261,16 +271,51 @@ describe("EncryptedFileBackend", () => {
     expect(await daemon.get("goner")).toBeNull();
   });
 
+  it("stops serving secrets when the file is moved away, and serves them again when it's back", async () => {
+    const daemon = new EncryptedFileBackend({ filePath, passphrase: "shared" });
+    await daemon.set("wp_pass", "v", "l");
+    expect(await daemon.get("wp_pass")).not.toBeNull();
+
+    renameSync(filePath, `${filePath}.aside`);
+    expect(await daemon.get("wp_pass")).toBeNull();
+    expect(await daemon.list()).toEqual([]);
+
+    renameSync(`${filePath}.aside`, filePath);
+    expect((await daemon.get("wp_pass"))?.value).toBe("v");
+  });
+
+  it("setMany stores every secret in one write, or none when the write fails", async () => {
+    const backend = new EncryptedFileBackend({ filePath, passphrase: "shared" });
+    await backend.set("wp_user", "old", "User");
+    const pair = [
+      { name: "wp_user", value: "new", label: "User" },
+      { name: "wp_pass", value: "new-pass", label: "Password" },
+    ];
+
+    // A folder where the temp file goes makes the write fail.
+    const tempPath = `${filePath}.${process.pid}.tmp`;
+    mkdirSync(tempPath);
+    await expect(backend.setMany(pair)).rejects.toThrow();
+    expect((await backend.get("wp_user"))?.value).toBe("old");
+    expect(await backend.get("wp_pass")).toBeNull();
+
+    rmdirSync(tempPath);
+    await backend.setMany(pair);
+    const reader = new EncryptedFileBackend({ filePath, passphrase: "shared" });
+    expect((await reader.get("wp_user"))?.value).toBe("new");
+    expect((await reader.get("wp_pass"))?.value).toBe("new-pass");
+  });
+
   // ── Isolation across passphrases ────────────────────────────────
 
   it("different passphrases produce different decryption results (sanity check)", async () => {
-    const a = new EncryptedFileBackend({ filePath, passphrase: "p1" });
-    await a.set("k", "v", "l");
+    const first = new EncryptedFileBackend({ filePath, passphrase: "p1" });
+    await first.set("k", "v", "l");
 
     // Stored under passphrase 'p1'. A different instance with 'p2'
     // should be unable to decrypt.
-    const b = new EncryptedFileBackend({ filePath, passphrase: "p2" });
-    await expect(b.get("k")).rejects.toThrow();
+    const second = new EncryptedFileBackend({ filePath, passphrase: "p2" });
+    await expect(second.get("k")).rejects.toThrow();
   });
 
   // ── Concurrent writers ─────────────────────────────────────────

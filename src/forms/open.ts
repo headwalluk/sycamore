@@ -6,6 +6,7 @@
 
 import { join } from "node:path";
 import type { Knex } from "knex";
+import { ConversationGate } from "../chat/conversation-gate.js";
 import { tryResolveHelper } from "../helpers/scan.js";
 import {
   parseFormDefinition,
@@ -14,7 +15,7 @@ import {
   type FormDefinition,
 } from "./definition.js";
 import { loadHelperForm } from "./helper-forms.js";
-import { createForm, pendingForms, type FormOpenedBy, type StoredForm } from "./store.js";
+import { blockingForm, createForm, type FormOpenedBy, type StoredForm } from "./store.js";
 
 /** A helper slug as a folder name: no path separators, nothing hidden. */
 const HELPER_SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -74,22 +75,35 @@ async function helperDefinition(
   return result;
 }
 
-/** Check the form, then store it as pending. */
+/**
+ * Forms open one at a time per conversation, so two requests at once can't both find nothing
+ * waiting. Its own gate, not the one for turns: `form_open` runs inside a turn.
+ */
+const openingGate = new ConversationGate();
+
+/** Check the form, then store it as pending, unless one is already waiting in the conversation. */
 export async function openForm(
   deps: OpenFormDeps,
   request: OpenFormRequest,
 ): Promise<OpenFormResult> {
-  const waiting = await pendingForms(deps.db, request.conversationId);
+  return openingGate.run(request.conversationId, () => checkAndCreate(deps, request));
+}
+
+async function checkAndCreate(
+  deps: OpenFormDeps,
+  request: OpenFormRequest,
+): Promise<OpenFormResult> {
+  const waiting = await blockingForm(deps.db, request.conversationId);
   const { spec } = request;
   const resolved =
     spec.kind === "inline"
       ? parseFormDefinition(spec.definition, { source: "agent" })
       : await helperDefinition(deps, spec);
   let result: OpenFormResult;
-  if (waiting.length > 0) {
+  if (waiting !== undefined) {
     result = {
       ok: false,
-      problem: `A form is already waiting in this conversation ("${waiting[0]?.definition.title}", id ${waiting[0]?.id}). Wait for its answer first.`,
+      problem: `A form is already waiting in this conversation ("${waiting.definition.title}", id ${waiting.id}). Wait for its answer first.`,
     };
   } else if (!resolved.ok) {
     result = {

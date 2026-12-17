@@ -11,7 +11,7 @@
  * tested without an encryption passphrase.
  */
 
-import type { SecretEntry, SecretListEntry, SecretsBackend } from "./backend.js";
+import type { SecretEntry, SecretInput, SecretListEntry, SecretsBackend } from "./backend.js";
 
 export class InMemorySecretsBackend implements SecretsBackend {
   private readonly store: Map<string, SecretEntry> = new Map();
@@ -31,19 +31,25 @@ export class InMemorySecretsBackend implements SecretsBackend {
         const { value: unusedValue, ...rest } = entry;
         return rest;
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((left, right) => left.name.localeCompare(right.name));
   }
 
   async set(name: string, value: string, label: string): Promise<void> {
+    await this.setMany([{ name, value, label }]);
+  }
+
+  async setMany(secrets: readonly SecretInput[]): Promise<void> {
     const now = this.now();
-    const existing = this.store.get(name);
-    this.store.set(name, {
-      name,
-      value,
-      label,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-    });
+    for (const { name, value, label } of secrets) {
+      const existing = this.store.get(name);
+      this.store.set(name, {
+        name,
+        value,
+        label,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      });
+    }
   }
 
   async delete(name: string): Promise<boolean> {
