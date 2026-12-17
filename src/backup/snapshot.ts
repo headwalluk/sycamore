@@ -57,6 +57,9 @@ export interface SnapshotResult {
   pruned: number;
 }
 
+/** What `formatSnapshotTimestamp` produces. */
+const SNAPSHOT_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/;
+
 function pad(value: number): string {
   return String(value).padStart(2, "0");
 }
@@ -73,9 +76,18 @@ export function snapshotName(options: SnapshotOptions, date: Date): string {
   return `${options.agentUser}-${formatSnapshotTimestamp(date)}${suffix}${SNAPSHOT_EXTENSION}`;
 }
 
-/** True for a finished snapshot belonging to this agent (never a `.partial`). */
+/**
+ * True for a finished snapshot `snapshotName` made for this agent (never a `.partial`). It decides
+ * what the prune may delete, so an archive the operator named, or one belonging to a user whose
+ * name starts with this one's, doesn't match.
+ */
 export function isSnapshotName(name: string, agentUser: string): boolean {
-  return name.startsWith(`${agentUser}-`) && name.endsWith(SNAPSHOT_EXTENSION);
+  const prefix = `${agentUser}-`;
+  const hasAffixes = name.startsWith(prefix) && name.endsWith(SNAPSHOT_EXTENSION);
+  const stem = hasAffixes ? name.slice(prefix.length, -SNAPSHOT_EXTENSION.length) : "";
+  const suffix = BACKUP_DEFAULTS.AGENT_SNAPSHOT_SUFFIX;
+  const timestamp = stem.endsWith(suffix) ? stem.slice(0, -suffix.length) : stem;
+  return SNAPSHOT_TIMESTAMP_PATTERN.test(timestamp);
 }
 
 /** The last mirror's record, or `undefined` if no mirror has completed. */

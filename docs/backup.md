@@ -82,7 +82,7 @@ sycamore backup status     # when the last mirror ran, and the newest snapshot
 
 `snapshot` archives the mirror as it is. It doesn't refresh it first, so if nothing has mirrored for a while, you're archiving old data (it warns when the mirror is more than a day old). Use `full` unless you know the mirror is fresh.
 
-Snapshots are named after the agent's user and the local time, for example `zee-2026-09-30_01-00-02.tgz`. One the agent made itself ends `-agent.tgz`.
+Snapshots are named after the agent's user and the local time, for example `zee-2026-09-30_01-00-02.tgz`. One the agent made itself ends `-agent.tgz`. Only files named exactly like that are ever deleted for age, so an archive of your own in the same folder is left alone.
 
 `status --json` gives the same information in a form a monitoring script can read.
 

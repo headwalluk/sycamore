@@ -113,12 +113,19 @@ describe("backup snapshots", () => {
       oldAgent: "zee-2026-07-01_02-00-00-agent.tgz",
       recent: "zee-2026-08-02_01-00-00.tgz",
       someoneElse: "robin-2026-07-01_01-00-00.tgz",
+      operatorsOwn: "zee-before-upgrade.tgz",
       notes: "README.txt",
     };
     for (const name of Object.values(files)) {
       writeFileSync(join(config.snapshotsDir, name), "x");
     }
-    for (const name of [files.old, files.oldAgent, files.someoneElse, files.notes]) {
+    for (const name of [
+      files.old,
+      files.oldAgent,
+      files.someoneElse,
+      files.operatorsOwn,
+      files.notes,
+    ]) {
       utimesSync(join(config.snapshotsDir, name), oldTime, oldTime);
     }
     utimesSync(join(config.snapshotsDir, files.recent), recentTime, recentTime);
@@ -133,7 +140,13 @@ describe("backup snapshots", () => {
     expect(result.snapshot.pruned).toBe(2);
     const remaining = readdirSync(config.snapshotsDir).sort();
     expect(remaining).toEqual(
-      [files.notes, result.snapshot.name, files.recent, files.someoneElse].sort(),
+      [
+        files.notes,
+        files.operatorsOwn,
+        result.snapshot.name,
+        files.recent,
+        files.someoneElse,
+      ].sort(),
     );
   });
 
@@ -171,5 +184,8 @@ describe("snapshot naming", () => {
     expect(isSnapshotName("zee-2026-09-30_01-00-00-agent.tgz", "zee")).toBe(true);
     expect(isSnapshotName(".zee-2026-09-30_01-00-00.tgz.partial", "zee")).toBe(false);
     expect(isSnapshotName("robin-2026-09-30_01-00-00.tgz", "zee")).toBe(false);
+    expect(isSnapshotName("zee-before-upgrade.tgz", "zee")).toBe(false);
+    expect(isSnapshotName("zee-2026-09-30_01-00-00-before-upgrade.tgz", "zee")).toBe(false);
+    expect(isSnapshotName("zee-two-2026-09-30_01-00-00.tgz", "zee")).toBe(false);
   });
 });
