@@ -20,9 +20,10 @@ files, high-impact code and public contracts. Its working rules are for Claude C
 `docs/` describes the project's behaviour for operators, API consumers and developers.
 
 This is a Node.js project in TypeScript. The Node floor is `engines.node` in `package.json`.
-`src/config.ts` is the only module that reads the environment or config files. You may run the
-project's read-only checks (`npm run typecheck`, `npm run lint`, `npm test`) if dependencies are
-installed; never install, update or remove packages.
+The config module (`src/config.ts` or `src/config/`) is the only place that reads the project's
+settings from the environment or config files; `CLAUDE.md` records any exceptions. You may run
+the project's read-only checks (`npm run typecheck`, `npm run lint`, `npm test`) if dependencies
+are installed; never install, update or remove packages.
 
 ## What to look for
 
