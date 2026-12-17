@@ -12,6 +12,7 @@ import {
   getForm,
   pendingForms,
   reopenInterruptedForms,
+  reopenStalledForms,
   takeUntoldExpiredForms,
 } from "../src/forms/store.js";
 import { createTestDb } from "./helpers/db.js";
@@ -105,6 +106,21 @@ describe("forms store", () => {
     const waiting = await pendingForms(db, "conversation-1", minutesAfterOpening(3));
     expect(waiting.map((form) => form.id)).toEqual([formId]);
     expect(await reopenInterruptedForms(db)).toBe(0);
+  });
+
+  it("reopens a form stuck saving for five minutes, so it can expire, but not a recent save", async () => {
+    const formId = await open();
+    await claimForm(db, formId, minutesAfterOpening(2));
+
+    expect(await reopenStalledForms(db, minutesAfterOpening(3))).toBe(0);
+    expect((await getForm(db, formId))?.status).toBe(FORM_STATUS.saving);
+
+    expect(await reopenStalledForms(db, minutesAfterOpening(7))).toBe(1);
+    const form = await getForm(db, formId);
+    expect(form?.status).toBe(FORM_STATUS.pending);
+    expect(form?.answeredAt).toBeNull();
+    const expired = await expireDueForms(db, minutesAfterOpening(EXPIRY_MINUTES + 1));
+    expect(expired.map((entry) => entry.id)).toEqual([formId]);
   });
 
   it("refuses an answer after the expiry, even before the sweep has run", async () => {

@@ -22,6 +22,7 @@ import {
   pendingForms,
   pendingFormsForContact,
   reopenForm,
+  reopenStalledForms,
   takeUntoldExpiredForms,
   type FormResult,
   type StoredForm,
@@ -445,8 +446,15 @@ export class SocketFormsHandler {
     return problem;
   }
 
-  /** Expire overdue forms and tell every forms connection of each one's contact. */
+  /**
+   * Reopen forms stuck part way through saving, then expire overdue ones and tell every forms
+   * connection of each one's contact.
+   */
   async sweep(): Promise<void> {
+    const reopened = await reopenStalledForms(this.deps.db);
+    if (reopened > 0) {
+      log.warn("forms: reopened forms stuck part way through saving", { reopened });
+    }
     for (const form of await expireDueForms(this.deps.db)) {
       log.info("forms: expired unanswered", {
         formId: form.id,

@@ -28,6 +28,8 @@ export type FormOpenedBy = (typeof FORM_OPENED_BY)[keyof typeof FORM_OPENED_BY];
 
 const TABLE = "forms";
 const MS_PER_MINUTE = 60_000;
+/** A save takes well under a second, so a form still claimed after this was left behind. */
+const STALLED_SAVE_MINUTES = 5;
 
 /** What came back, for the agent: never a secret's value. */
 export interface FormResult {
@@ -219,15 +221,17 @@ export async function cancelForm(
 
 /**
  * Claim a form for a submission, before its secrets are stored. Returns false if another answer
- * got there first. Follow with `completeForm`, or `reopenForm` if the save fails; a form a crash
- * left claimed is reopened at startup.
+ * got there first. Follow with `completeForm`, or `reopenForm` if the save fails; a form left
+ * claimed is reopened at startup or by the sweep. Until it's completed, `answered_at` holds the
+ * time of the claim.
  */
 export async function claimForm(
   db: Knex,
   formId: string,
   now: Date = new Date(),
 ): Promise<boolean> {
-  return claimPending(db, formId, { status: FORM_STATUS.saving }, now);
+  const changes = { status: FORM_STATUS.saving, answered_at: now.toISOString() };
+  return claimPending(db, formId, changes, now);
 }
 
 /** Record a claimed form's answer, once its secrets are stored. */
@@ -290,7 +294,19 @@ export async function takeUntoldExpiredForms(
 export async function reopenForm(db: Knex, formId: string): Promise<void> {
   await db(TABLE)
     .where({ id: formId, status: FORM_STATUS.saving })
-    .update({ status: FORM_STATUS.pending });
+    .update({ status: FORM_STATUS.pending, answered_at: null });
+}
+
+/**
+ * Put back to pending every form claimed too long ago for its save still to be running: recording
+ * the answer failed, and so did reopening it. Returns how many there were.
+ */
+export async function reopenStalledForms(db: Knex, now: Date = new Date()): Promise<number> {
+  const claimedBefore = new Date(now.getTime() - STALLED_SAVE_MINUTES * MS_PER_MINUTE);
+  return db(TABLE)
+    .where("status", FORM_STATUS.saving)
+    .where("answered_at", "<=", claimedBefore.toISOString())
+    .update({ status: FORM_STATUS.pending, answered_at: null });
 }
 
 /**
@@ -300,5 +316,7 @@ export async function reopenForm(db: Knex, formId: string): Promise<void> {
 export async function reopenInterruptedForms(db: Knex): Promise<number> {
   const hasTable = await db.schema.hasTable(TABLE);
   if (!hasTable) return 0;
-  return db(TABLE).where("status", FORM_STATUS.saving).update({ status: FORM_STATUS.pending });
+  return db(TABLE)
+    .where("status", FORM_STATUS.saving)
+    .update({ status: FORM_STATUS.pending, answered_at: null });
 }
